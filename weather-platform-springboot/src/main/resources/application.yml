@@ -1,0 +1,7 @@
+server:
+  port: 1024
+
+weather:
+  #天气预警
+  waring:
+    szmb: https://weather.121.com.cn/data_cache/szWeather/alarm/szAlarm.js?random=1785649368
