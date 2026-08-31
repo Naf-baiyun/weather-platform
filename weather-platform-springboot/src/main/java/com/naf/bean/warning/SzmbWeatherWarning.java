@@ -60,7 +60,7 @@ public class SzmbWeatherWarning implements WeatherWarning{
 
 
     @Override
-    public String getWaringRegionPic() {
+    public String getWarningRegionPic() {
         return pic;
     }
 

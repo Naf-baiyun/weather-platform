@@ -6,7 +6,7 @@ package com.naf.constant;
  * @Description: 天气预警常量
  * @Version: 1.0
  */
-public class WeatherWaringConstant {
+public class WeatherWarningConstant {
 
-    public static final String SUB_SZMB_WARING_VAR="varSZ121_AlarmInfo";
+    public static final String SUB_SZMB_WARNING_VAR="varSZ121_AlarmInfo";
 }

@@ -9,7 +9,7 @@ import com.naf.enums.WarningTypeEnum;
 public interface WeatherWarning {
 
     //获取预警图
-    String getWaringRegionPic();
+    String getWarningRegionPic();
 
     //预警发布日期
     String getPublishDate();

@@ -10,8 +10,8 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * @Version: 1.0
  */
 @SpringBootApplication
-public class WeatherSpringBootApplicaition {
+public class WeatherSpringBootApplication {
     public static void main(String[] args) {
-        SpringApplication.run(WeatherSpringBootApplicaition.class,args);
+        SpringApplication.run(WeatherSpringBootApplication.class,args);
     }
 }

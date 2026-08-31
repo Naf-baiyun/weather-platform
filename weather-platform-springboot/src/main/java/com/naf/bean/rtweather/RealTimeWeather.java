@@ -1,6 +1,6 @@
 package com.naf.bean.rtweather;
 
-public interface RTWeather {
+public interface RealTimeWeather {
     /**
      * 获取观测时间字符串，格式通常为 "yyyy-MM-dd HH:mm"
      */

@@ -15,7 +15,7 @@ import java.time.format.DateTimeFormatter;
  * @Version: 1.0
  */
 @Data
-public class SzmbRTWeather implements RTWeather{
+public class SzmbRealTimeWeather implements RealTimeWeather{
     // 观测时间，格式 "yyyy-MM-dd HH:mm"
     @JsonProperty("date")
     private String date;

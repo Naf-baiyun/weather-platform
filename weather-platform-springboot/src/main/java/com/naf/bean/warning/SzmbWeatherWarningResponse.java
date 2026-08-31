@@ -8,12 +8,12 @@ import java.util.List;
 /**
  * @Author: 楷宁
  * @CreateTime: 2026-08-02 下午3:04
- * @Description: 深圳天气非官方api根结构
+ * @Description: 深圳天气非官方api响应根结构
  * @Version: 1.0
  */
 @Data
 @JsonIgnoreProperties(ignoreUnknown = true) // 忽略 JSON 中 Java 类没有的字段
-public class SzmbWeatherWarningRoot {
+public class SzmbWeatherWarningResponse {
     /** 深圳市各区预警列表（含已解除和生效中的预警） */
     private List<SzmbWeatherWarning> subAlarm;
 

@@ -3,7 +3,7 @@ server:
 
 weather:
   #天气预警
-  waring:
+  warning:
     szmb: https://weather.121.com.cn/data_cache/szWeather/alarm/szAlarm.js?random=1785649368
   real-time-weather:
     szmb: https://weather.121.com.cn/data_cache/szWeather/szOssmo.js?random=1786173544

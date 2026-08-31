@@ -1,8 +1,8 @@
 package com.naf;
 
-import com.naf.bean.rtweather.SzmbRTWeather;
+import com.naf.bean.rtweather.SzmbRealTimeWeather;
 import com.naf.bean.warning.SzmbWeatherWarning;
-import com.naf.httphandler.warning.SzmbHttpWaringHandler;
+import com.naf.httphandler.warning.SzmbHttpWarningHandler;
 import com.naf.httphandler.weathercurrent.SzmbRTWeatherHttpHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,15 +21,15 @@ import java.util.List;
 public class TestWebSpringBoot {
 
     @Autowired
-    private SzmbHttpWaringHandler szmbHttpWaringHandler;
+    private SzmbHttpWarningHandler szmbHttpWarningHandler;
 
     @Autowired
     private SzmbRTWeatherHttpHandler szmbRTWeatherHttpHandler;
 
     @Test
-    public void TestSzmbWaring() throws IOException, InterruptedException {
+    public void TestSzmbWarning() throws IOException, InterruptedException {
         List<SzmbWeatherWarning> szmbWeatherWarnings =
-                szmbHttpWaringHandler.handleResult(szmbHttpWaringHandler.getWarning());
+                szmbHttpWarningHandler.handleResult(szmbHttpWarningHandler.getWarning());
 
         for (SzmbWeatherWarning sb : szmbWeatherWarnings){
             System.out.println(sb);
@@ -39,7 +39,7 @@ public class TestWebSpringBoot {
     @Test
     public void testRTWeather() throws IOException, InterruptedException {
         String weather = szmbRTWeatherHttpHandler.getWeather();
-        SzmbRTWeather szmbRTWeather = szmbRTWeatherHttpHandler.handleResult(weather);
+        SzmbRealTimeWeather szmbRTWeather = szmbRTWeatherHttpHandler.handleResult(weather);
         System.out.println(szmbRTWeather);
     }
 }
