@@ -7,3 +7,11 @@ weather:
     szmb: https://weather.121.com.cn/data_cache/szWeather/alarm/szAlarm.js?random=1785649368
   real-time-weather:
     szmb: https://weather.121.com.cn/data_cache/szWeather/szOssmo.js?random=1786173544
+  # 数值预报绘图（Java 调 Python plot.py）
+  plot:
+    # Python 解释器：机器相关的绝对路径
+    python-exe: D:/python/miniforge3/envs/weather-plot/python.exe
+    # python/ 目录：相对进程启动目录（IDEA 默认项目根），是所有相对路径的基准点
+    python-dir: weather-platform-springboot/python
+    # 单次绘图超时（分钟），超时强制终止子进程
+    timeout-minutes: 10

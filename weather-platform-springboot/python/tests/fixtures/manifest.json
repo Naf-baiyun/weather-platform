@@ -1,0 +1,20 @@
+{
+  "comment": "可复现的离线回归数据集。数据文件本身不入库（见 .gitignore），用 scripts/fetch_testdata.py 联网预热一次，之后全部测试可离线跑。",
+  "init": "2026111400",
+  "step": 24,
+  "resol": {
+    "ecmwf": "0p25",
+    "gfs": "0p25"
+  },
+  "area": "china",
+  "products": {
+    "ecmwf": ["t2m", "rain_3h", "rain_msl", "dt850"],
+    "gfs": ["t2m", "rain24", "tc_track"]
+  },
+  "notes": [
+    "两源统一锁 2026-11-14 00UTC +24h / 0.25°，避免跨时次叠图",
+    "ECMWF 走 ecmwf.opendata.Client，GFS 走 AWS S3 .idx + HTTP Range",
+    "GFS 的 tc_track 还额外需要 ens_tracker 的 ATCF 文本缓存",
+    "全量回归可另跑：python plot.py --offline --source <src> --all-products --step 24 --init 2026111400"
+  ]
+}

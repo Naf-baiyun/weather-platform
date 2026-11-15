@@ -25,3 +25,12 @@ replay_pid*
 
 target/
 .idea/
+
+# Python
+**/.venv/
+**/__pycache__/
+**/*.py[cod]
+**/.ipynb_checkpoints/
+# 模式数据与绘图输出不入库
+weather-platform-springboot/python/data/
+weather-platform-springboot/python/output/

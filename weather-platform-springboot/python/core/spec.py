@@ -1,0 +1,294 @@
+# -*- coding: utf-8 -*-
+"""公共数据结构与注册表。
+
+渲染引擎只认 LayerSpec，不认任何具体气象要素；字段目录、样式目录、产品配方
+分别由数据源包注册进来，新增要素不需要改公共引擎。
+"""
+import hashlib
+from dataclasses import dataclass, replace
+from typing import Any, Callable, Optional
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    """一个字段的取数方式与单位换算。
+
+    普通字段按 param/levtype 下载 GRIB；派生字段（requires + derive）不下载，
+    由编排层在依赖字段就绪后现场计算，用于开放数据里不直接提供的要素。
+    """
+    name: str
+    prefix: str = ""                 # 缓存文件名前缀（派生字段留空）
+    param: str = ""                  # ecmwf-opendata 请求参数（派生字段留空）
+    levtype: str = ""                # sfc / pl（派生字段留空）
+    levelist: Optional[int] = None
+    grib_names: tuple = ()           # cfgrib 打开后的变量名候选
+    to_display: Optional[Callable] = None   # DataArray -> DataArray（K→°C 等）
+    units: str = ""
+    label: str = ""
+    requires: tuple = ()             # 派生字段依赖的字段名（先于自身加载）
+    derive: Optional[Callable] = None    # {字段名: DataArray} -> DataArray
+    step_delta: int = 0              # 相对 --step 的时效偏移（变温等时段量用）
+    selector: tuple = ()             # 数据源私有选择键；GFS 用 (GRIB2 变量名, 层次, 时效描述)
+    data_format: str = "grib"        # grib / atcf；由各源的 adapter 决定取数链，编排层不判断
+
+
+@dataclass(frozen=True)
+class LayerSpec:
+    """一个图层怎么画：颜色、色阶、线型、层级全在这里，业务分支为零。"""
+    name: str
+    field: Optional[str] = None      # 单字段图层；多字段图层（风羽 u/v）用 fields
+    kind: str = "contourf"           # contourf / contour / pcolormesh / barbs
+    levels: Optional[np.ndarray] = None
+    cmap: Any = None                 # 字符串或 matplotlib Colormap 对象
+    norm: Any = None                 # 可选：Normalize / BoundaryNorm，按数值精确映射颜色
+    colors: Any = None               # 单色字符串，或与 levels 等长的颜色序列（分段等值线）
+    extend: str = "both"
+    alpha: float = 1.0
+    linewidths: Any = 0.8           # 数值，或与 levels 等长的线宽序列
+    linestyle: str = "-"
+    zorder: int = 1
+    clabel: bool = False
+    clabel_fmt: str = "%.0f"
+    fontsize: float = 7.0
+    smooth: int = 0                  # 等值线平滑窗口（奇数，0/1 不平滑）
+    colorbar: bool = False           # 一张图只允许一个主色标
+    colorbar_label: str = ""
+    colorbar_ticks: Any = None       # 可选：自定义色标刻度数组
+    fields: tuple = ()               # 多字段图层（如风场 u/v）优先于 field
+    label: str = ""
+    # 风羽（kind="barbs"）专用
+    stride: int = 0                  # 抽稀步长，0=自动
+    barb_density: int = 45           # 自动抽稀时每个方向的目标个数（0.25° 约 1200 个风羽）
+    barb_length: float = 4.0
+    barb_increments: Optional[dict] = None   # m/s 量级；None 用 matplotlib 默认（节）
+
+
+@dataclass(frozen=True)
+class ProductSpec:
+    """产品 = 有序图层名列表，单要素产品就是只有一个图层的配方。"""
+    name: str
+    title: str
+    layers: tuple
+
+
+# 三个字典对象始终保持不变，切换数据源时只换内容，模块内外引用全部有效。
+# 每家的注册表单独存一份快照：--describe 可逐源列举，出图时只激活一家（禁止跨源叠图）。
+FIELDS = {}
+LAYERS = {}
+PRODUCTS = {}
+_SNAPSHOTS = {}
+_ACTIVE_SOURCE = None
+
+
+def activate(name):
+    """激活某个数据源的注册表；首次激活时导入该源包（导入即注册）。
+
+    不能用 `clear_registry() + import_module()` 反复加载：Python 会缓存已导入的
+    模块，第二次不会再执行注册语句，结果是空表。这里改成保存/恢复快照。
+    """
+    global _ACTIVE_SOURCE
+    if _ACTIVE_SOURCE == name:
+        return
+    if _ACTIVE_SOURCE is not None:
+        _SNAPSHOTS[_ACTIVE_SOURCE] = (dict(FIELDS), dict(LAYERS), dict(PRODUCTS))
+    _ACTIVE_SOURCE = name
+    FIELDS.clear()
+    LAYERS.clear()
+    PRODUCTS.clear()
+    if name in _SNAPSHOTS:
+        fields, layers, products = _SNAPSHOTS[name]
+        FIELDS.update(fields)
+        LAYERS.update(layers)
+        PRODUCTS.update(products)
+    else:
+        from importlib import import_module
+        import_module(f"sources.{name}")
+        _SNAPSHOTS[name] = (dict(FIELDS), dict(LAYERS), dict(PRODUCTS))
+
+
+def active_source():
+    return _ACTIVE_SOURCE
+
+
+def _register(mapping, key, value, kind):
+    """重名直接报错：两家数据源的 t2m / tp 同名，静默覆盖会串数据。"""
+    if key in mapping:
+        raise ValueError(
+            f"{kind} 重复注册 {key!r}；同一数据源内不允许重名，"
+            f"跨数据源请用 spec.activate() 切换注册表")
+    mapping[key] = value
+    return value
+
+
+def register_field(item):
+    return _register(FIELDS, item.name, item, "字段")
+
+
+def register_layer(item):
+    return _register(LAYERS, item.name, item, "图层")
+
+
+def register_product(item):
+    return _register(PRODUCTS, item.name, item, "产品")
+
+
+def layer_fields(layer):
+    """一个图层依赖的字段名（有序）：多字段图层用 fields，否则用 field。
+
+    渲染层和编排层共用这个函数，避免两处对「哪些字段要取数」理解不一致。
+    """
+    names = tuple(layer.fields) if layer.fields else ((layer.field,) if layer.field else ())
+    if not names or any(not name for name in names):
+        raise ValueError(f"图层 {layer.name} 未指定有效字段（field 或 fields）")
+    return names
+
+
+def fields_for_layers(layer_specs):
+    """收集图层所需字段，去重、保持顺序，并先展开派生字段的依赖。
+
+    返回顺序即编排层的加载顺序，保证 derive 执行时依赖字段已在 data 里。
+    """
+    names, visiting = [], set()
+
+    def add(name):
+        if name in visiting:
+            raise ValueError(f"字段依赖存在循环：{name}")
+        field = FIELDS.get(name)
+        if field is not None:
+            visiting.add(name)
+            for dependency in field.requires:
+                add(dependency)
+            visiting.discard(name)
+        if name not in names:
+            names.append(name)
+
+    for layer in layer_specs:
+        for name in layer_fields(layer):
+            add(name)
+    return names
+
+
+# ---------------------------------------------------------------- 要素（Java 端传入的对外标识）
+def required_step(layers):
+    """一组图层所需的最小时效（所有字段的最大回取量）。
+
+    --describe 的 minStep、取数前校验、批量出图的 skip 判定都走这里，
+    保证三处不会各自写一遍 `max(-step_delta)` 而逐渐漂移。
+    """
+    deltas = [-FIELDS[f].step_delta for f in fields_for_layers(layers) if f in FIELDS]
+    return max(deltas + [0])
+
+
+def _min_step(layer_names):
+    return required_step([LAYERS[n] for n in layer_names])
+
+
+def single_colorbar(layers):
+    """只保留第一个 colorbar 图层；不改原 LayerSpec，返回修正后的新列表。"""
+    fixed, seen_bar = [], False
+    for layer in layers:
+        if layer.colorbar:
+            if seen_bar:
+                layer = replace(layer, colorbar=False)
+            else:
+                seen_bar = True
+        fixed.append(layer)
+    return fixed
+
+
+def _default_layer_for_field(name):
+    """字段名兜底成一个默认图层：优先带色标的填色层，其次任意单字段图层。"""
+    candidates = [layer for layer in LAYERS.values() if layer_fields(layer) == (name,)]
+    filled = [layer for layer in candidates
+              if layer.kind in ("contourf", "pcolormesh")]
+    for layer in filled:
+        if layer.colorbar:
+            return layer
+    return (filled or candidates or [None])[0]
+
+
+def _catalog_entry(kind, title, layer_names):
+    layers = [LAYERS[n] for n in layer_names]
+    return {
+        "kind": kind,
+        "title": title,
+        "layers": list(layer_names),
+        "fields": list(fields_for_layers(layers)),
+        "minStep": _min_step(layer_names),
+    }
+
+
+def element_catalog():
+    """对 Java 暴露的要素表：产品名 > 图层名 > 字段名，新增注册项自动进表。
+
+    Java 端不必硬编码白名单，启动时拉 --describe 即可拿到全部可用要素。
+    """
+    catalog = {}
+    for name, product in PRODUCTS.items():
+        catalog[name] = _catalog_entry("product", product.title, list(product.layers))
+    for name, layer in LAYERS.items():
+        if name not in catalog:
+            catalog[name] = _catalog_entry("layer", layer.label or name, [name])
+    for name, field in FIELDS.items():
+        if name in catalog:
+            continue
+        default = _default_layer_for_field(name)
+        if default is not None:
+            catalog[name] = _catalog_entry("field", field.label or name, [default.name])
+    return catalog
+
+
+FILL_KINDS = ("contourf", "pcolormesh")
+
+
+def validate_stack(layers):
+    """叠图硬约束：一张图只允许一个主填色层。
+
+    两个 contourf/pcolormesh 会互相覆盖，且只能显示一个色标，属于误导性出图；
+    等值线 / 风羽 / 网格数值可以任意叠加，由 zorder 决定前后层次。
+    自由组合、产品配方、Java 的 elements 数组都走这里统一裁决，
+    不让各要素样式脚本自己决定「谁盖谁」。
+    """
+    fills = [layer.name for layer in layers if layer.kind in FILL_KINDS]
+    if len(fills) > 1:
+        raise ValueError(
+            f"一张图只能有一个填色要素（收到 {fills}）；"
+            f"请保留一个填色层，其余改用等值线 / 风羽 / 网格数值图层")
+    return layers
+
+
+def resolve_elements(elements):
+    """把 1~N 个要素 ID 展开成可叠加的图层列表。
+
+    返回 (layers, 中文标题, 文件名用的组合 ID)。多个要素按传入顺序叠加，
+    同名图层自动去重；一张图只允许一个主填色层（由 validate_stack 裁决）。
+    """
+    if isinstance(elements, str):
+        items = [n.strip() for n in elements.split(",") if n.strip()]
+    else:
+        items = [str(n).strip() for n in elements if str(n).strip()]
+    if not items:
+        raise ValueError("elements 不能为空，至少传一个要素")
+    catalog = element_catalog()
+    unknown = [n for n in items if n not in catalog]
+    if unknown:
+        raise ValueError(f"未知要素 {unknown}；用 --describe 查看全部 {len(catalog)} 个可用要素")
+
+    layers, seen, titles = [], set(), []
+    for name in items:
+        entry = catalog[name]
+        titles.append(entry["title"])
+        for layer_name in entry["layers"]:
+            if layer_name not in seen:
+                seen.add(layer_name)
+                layers.append(LAYERS[layer_name])
+
+    validate_stack(layers)
+    fixed = single_colorbar(layers)
+
+    ident = "-".join(items)
+    if len(ident) > 60:
+        ident = ident[:48] + "-" + hashlib.md5(ident.encode("utf-8")).hexdigest()[:8]
+    return fixed, " + ".join(titles), ident
