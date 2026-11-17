@@ -122,8 +122,8 @@ def _build_templates():
             label="最不稳定对流有效位能填色"),
         "msl_contour": LayerSpec(
             name="msl_contour", field="msl", kind="contour",
-            levels=np.arange(900, 1061, 5), colors="0.25", linewidths=0.7,
-            alpha=0.7, smooth=3, zorder=4, clabel=True, clabel_fmt="%.0f",
+            levels=np.arange(900, 1061, 5), colors="black", linewidths=1.2,
+            alpha=0.85, smooth=3, zorder=4, clabel=True, clabel_fmt="%.0f",
             fontsize=7, label="海平面气压等值线（hPa）"),
         "tp_fill": LayerSpec(
             name="tp_fill", field="tp", kind="contourf",
@@ -153,8 +153,8 @@ def _build_templates():
             colorbar_ticks=WIND10_TICKS, label="10米风速填色"),
         "uv10_barbs": LayerSpec(
             name="uv10_barbs", fields=("u10", "v10"), kind="barbs",
-            colors="#4a4a4a", linewidths=0.6, alpha=0.8, zorder=5,
-            barb_length=4.4, barb_increments=dict(BARB_INCREMENTS),
+            colors="#333333", linewidths=0.6, alpha=0.8, zorder=5,
+            barb_length=5.5, barb_density=60, barb_increments=dict(BARB_INCREMENTS),
             label="10米风羽（m/s）"),
     }
 
@@ -165,7 +165,7 @@ def _build_templates():
     templates["gh500_contour"] = LayerSpec(
         name="gh500_contour", field="gh500", kind="contour",
         levels=GH_LEVELS, colors=GH_COLORS, linewidths=GH_WIDTHS,
-        zorder=4, clabel=True, clabel_fmt="%.0f", fontsize=7,
+        smooth=3, zorder=4, clabel=True, clabel_fmt="%.0f", fontsize=7,
         label="500 hPa 位势高度线（588 粗红 / >588 深紫，dagpm）")
     # 其余层次统一深灰等高线，每 8 dagpm 一条；填色叠加时保证清晰可读
     for level, levels in GH_PLANE_LEVELS.items():
@@ -190,12 +190,12 @@ def _build_templates():
         clabel=True, clabel_fmt="%.0f", fontsize=6,
         label="变温等值线（每 3°C，淡灰细线）")
 
-    # 地面气压等压线：不填色、浅灰细线，与深色的 500 hPa 高度线叠图区分
+    # 地面气压等压线：黑色实线（与 500 hPa 高度线靠粗细/数值标注区分）
     templates["sp_isobar"] = LayerSpec(
         name="sp_isobar", field="sp", kind="contour",
-        levels=np.arange(560, 1041, 20, dtype=float), colors="darkgray",
-        linewidths=0.6, alpha=0.8, smooth=3, zorder=3, clabel=False,
-        label="地面等压线（每 20 hPa，浅灰细线）")
+        levels=np.arange(560, 1041, 20, dtype=float), colors="black",
+        linewidths=1.0, alpha=0.85, smooth=3, zorder=3, clabel=False,
+        label="地面等压线（每 20 hPa，黑色）")
 
     r_cmap = normalized("rh_pl", MOISTURE_STOPS, 0.0, 100.0)
     r_norm = Normalize(vmin=0.0, vmax=100.0)
@@ -212,14 +212,15 @@ def _build_templates():
             label=f"{level} hPa 水汽通量模填色")
         templates[f"quv{level}_barbs"] = LayerSpec(
             name=f"quv{level}_barbs", fields=(f"qu{level}", f"qv{level}"),
-            kind="barbs", colors="#37474f", linewidths=0.5, alpha=0.8,
-            zorder=5, barb_length=3.6,
+            kind="barbs", colors="#333333", linewidths=0.5, alpha=0.8,
+            zorder=5, barb_length=4.8, barb_density=60,
             barb_increments=dict(BARB_INCREMENTS),
             label=f"{level} hPa 水汽风羽（q·V/g）")
         templates[f"uv{level}_barbs"] = LayerSpec(
             name=f"uv{level}_barbs", fields=(f"u{level}", f"v{level}"),
-            kind="barbs", colors="#4a4a4a", linewidths=0.6, alpha=0.8,
-            zorder=5, barb_length=4.4, barb_increments=dict(BARB_INCREMENTS),
+            kind="barbs", colors="#333333", linewidths=0.6, alpha=0.8,
+            zorder=5, barb_length=5.5, barb_density=60,
+            barb_increments=dict(BARB_INCREMENTS),
             label=f"{level} hPa 风羽（m/s）")
         templates[f"r{level}_fill"] = LayerSpec(
             name=f"r{level}_fill", field=f"r{level}", kind="contourf",

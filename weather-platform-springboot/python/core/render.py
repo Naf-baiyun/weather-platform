@@ -3,6 +3,7 @@
 
 新增绘制类型只需在 _draw_layer 增加一个 kind 分支；新增要素只需注册新的 LayerSpec。
 """
+import math
 import os
 import sys
 from pathlib import Path
@@ -79,6 +80,26 @@ def new_map(area, dpi=150, figsize=None, equal_aspect=False, map_aspect=None):
     return fig, ax, proj
 
 
+SMOOTH_REF_SPACING = 0.25   # smooth 参数的基准格距（°）：0.25° 网格按定义值平滑
+
+
+def _effective_smooth(size, x, y):
+    """平滑窗口按物理尺度自适应：格距越密窗口越大，等值线平滑尺度与分辨率无关。
+
+    smooth 定义在 0.25° 基准上（3 = 约 0.75° 物理窗口）；同一要素换 0.1°
+    数据时窗口自动放大，否则 3 个点只平滑 0.2°，等压线会出现碎折痕。
+    """
+    if x.size < 2 or y.size < 2:
+        return size
+    dx = float(abs(x[1] - x[0]))
+    dy = float(abs(y[1] - y[0]))
+    spacing = max(min(dx, dy), 1e-6)
+    window = max(size, int(round(size * SMOOTH_REF_SPACING / spacing)))
+    if window % 2 == 0:
+        window += 1
+    return min(window, 15)     # 上限防大窗口拖慢出图
+
+
 def _smooth(values, size):
     """boxcar 均值平滑：只用于等值线，减少 0.1° 数据上的碎闭合圈。"""
     if size <= 1:
@@ -100,6 +121,30 @@ def _grid(da, layer_name):
     return da.longitude.values, da.latitude.values, values
 
 
+def _screen_stride(ax, ux, uy, target_pt=14.0):
+    """网格点在画布上的间距（pt）不足 target_pt 时，计算防压盖的最小步长。
+
+    数量目标（barb_density）只对大区域有意义；小区域 + 高分辨率网格时
+    步长会掉到 1，风羽互相压盖。这里按「相邻格点的屏幕距离」兜底，
+    保证风羽中心间距不低于 target_pt（约 0.2 英寸）。
+    """
+    fig = ax.figure
+    box = ax.get_position()
+    width_in = box.width * fig.get_figwidth()
+    height_in = box.height * fig.get_figheight()
+    x0, x1 = ax.get_xlim()
+    y0, y1 = ax.get_ylim()
+    if ux.size < 2 or uy.size < 2 or x1 <= x0 or y1 <= y0:
+        return 1
+    dx = float(ux[1] - ux[0])
+    dy = float(uy[1] - uy[0])
+    spacing_pt = max(width_in / (x1 - x0) * dx,
+                     height_in / (y1 - y0) * dy) * 72.0
+    if spacing_pt <= 0:
+        return 1
+    return max(1, math.ceil(target_pt / spacing_pt))
+
+
 def _draw_barbs(ax, proj, layer, data, names):
     """风羽：u/v 双字段，按 barb_density 自动抽稀，避免 0.1° 网格糊成一片。"""
     if len(names) != 2:
@@ -111,7 +156,11 @@ def _draw_barbs(ax, proj, layer, data, names):
             or not np.allclose(ux, vx) or not np.allclose(uy, vy)):
         raise ValueError(f"风羽图层 {layer.name} 的 u/v 网格不一致，禁止错位叠图")
 
-    stride = layer.stride or max(1, round(max(ux.size, uy.size) / max(1, layer.barb_density)))
+    if layer.stride:
+        stride = layer.stride          # 显式步长优先，尊重手工调参
+    else:
+        stride = max(1, round(max(ux.size, uy.size) / max(1, layer.barb_density)))
+        stride = max(stride, _screen_stride(ax, ux, uy))
     window = (slice(None, None, stride), slice(None, None, stride))
     print(f"[barbs] {layer.name}: {u_values[window].size} 个风羽（stride={stride}）")
     options = dict(transform=proj, length=layer.barb_length,
@@ -140,7 +189,8 @@ def _draw_layer(ax, proj, layer, data):
                              zorder=layer.zorder, transform=proj, **norm_kwargs)
         return artist, True
     if layer.kind == "contour":
-        line_values = _smooth(v, layer.smooth) if layer.smooth > 1 else v
+        line_values = (_smooth(v, _effective_smooth(layer.smooth, x, y))
+                       if layer.smooth > 1 else v)
         artist = ax.contour(x, y, line_values, levels=layer.levels, colors=layer.colors,
                             linewidths=layer.linewidths, linestyles=layer.linestyle,
                             alpha=layer.alpha, zorder=layer.zorder, transform=proj)
