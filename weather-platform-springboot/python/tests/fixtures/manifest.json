@@ -8,13 +8,12 @@
   },
   "area": "china",
   "products": {
-    "ecmwf": ["t2m", "rain_3h", "rain_msl", "dt850"],
-    "gfs": ["t2m", "rain24", "tc_track"]
+    "ecmwf": ["t2m", "rain_3h", "rain_accum", "dt850"],
+    "gfs": ["t2m", "rain24", "rain6h"]
   },
   "notes": [
     "两源统一锁 2026-11-14 00UTC +24h / 0.25°，避免跨时次叠图",
     "ECMWF 走 ecmwf.opendata.Client，GFS 走 AWS S3 .idx + HTTP Range",
-    "GFS 的 tc_track 还额外需要 ens_tracker 的 ATCF 文本缓存",
     "全量回归可另跑：python plot.py --offline --source <src> --all-products --step 24 --init 2026111400"
   ]
 }

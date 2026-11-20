@@ -13,7 +13,7 @@ from dataclasses import replace
 import numpy as np
 from matplotlib.colors import Normalize
 
-from core.spec import LayerSpec, register_layer
+from core.spec import LayerSpec, StyleVariant, register_layer
 from .palettes import (CMA_PRECIP_COLORS, CAPE_COLORS, WIND10_STOPS,
                        WIND_SPEED_STOPS, T2M_TICKS, T2M_VMAX, T2M_VMIN,
                        MOISTURE_STOPS, PRECIP_COLORS, PRECIP_OVER_COLOR,
@@ -153,8 +153,10 @@ def _build_templates():
             colorbar_ticks=WIND10_TICKS, label="10米风速填色"),
         "uv10_barbs": LayerSpec(
             name="uv10_barbs", fields=("u10", "v10"), kind="barbs",
-            colors="#333333", linewidths=0.6, alpha=0.8, zorder=5,
+            colors="#1a1a1a", linewidths=0.6, alpha=0.8, zorder=5,
             barb_length=5.5, barb_density=60, barb_increments=dict(BARB_INCREMENTS),
+            # 主风格深灰大旗（压等压线等线类底图够清晰）；叠在填色上换淡灰小旗
+            stack_style=StyleVariant(colors="#9e9e9e", alpha=0.55, barb_length=4.6),
             label="10米风羽（m/s）"),
     }
 
@@ -212,15 +214,17 @@ def _build_templates():
             label=f"{level} hPa 水汽通量模填色")
         templates[f"quv{level}_barbs"] = LayerSpec(
             name=f"quv{level}_barbs", fields=(f"qu{level}", f"qv{level}"),
-            kind="barbs", colors="#333333", linewidths=0.5, alpha=0.8,
+            kind="barbs", colors="#1a1a1a", linewidths=0.5, alpha=0.8,
             zorder=5, barb_length=4.8, barb_density=60,
             barb_increments=dict(BARB_INCREMENTS),
+            stack_style=StyleVariant(colors="#9e9e9e", alpha=0.55, barb_length=4.2),
             label=f"{level} hPa 水汽风羽（q·V/g）")
         templates[f"uv{level}_barbs"] = LayerSpec(
             name=f"uv{level}_barbs", fields=(f"u{level}", f"v{level}"),
-            kind="barbs", colors="#333333", linewidths=0.6, alpha=0.8,
+            kind="barbs", colors="#1a1a1a", linewidths=0.6, alpha=0.8,
             zorder=5, barb_length=5.5, barb_density=60,
             barb_increments=dict(BARB_INCREMENTS),
+            stack_style=StyleVariant(colors="#9e9e9e", alpha=0.55, barb_length=4.6),
             label=f"{level} hPa 风羽（m/s）")
         templates[f"r{level}_fill"] = LayerSpec(
             name=f"r{level}_fill", field=f"r{level}", kind="contourf",
@@ -256,9 +260,6 @@ T2M_LAYERS = ("t2m_fill", "t2m_isotherm_minor",
 # 同类型产品的图层组合也只定义一次：两源配方引用同一份，不各自抄一遍顺序。
 COMMON_PRODUCT_LAYERS = {
     "t2m": T2M_LAYERS,
-    # 高空综合图：850 hPa 温度按 2 米温度画法 + 500 hPa 高度线 + 850 hPa 风羽（深灰加大）
-    "ht": ("t850_fill", "t850_isotherm_minor", "t850_isotherm_major",
-           "t850_zero", "gh500_contour", "uv850_barbs"),
     "wind10": ("wspd10_fill", "uv10_barbs"),
     "cape": ("cape_fill",),
     "rain_accum": ("tp_fill",),
