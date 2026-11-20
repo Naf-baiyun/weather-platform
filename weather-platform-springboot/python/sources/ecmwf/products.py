@@ -33,10 +33,6 @@ register_product(ProductSpec(
     layers=("tprate_fill",)))
 
 # ---------------------------------------------------------------- 高空
-# 500 hPa 高度 + 850 hPa 温度（2 米温度画法）+ 850 hPa 风羽（深灰加大）
-register_product(ProductSpec(
-    name="ht", title="500 hPa 高度、850 hPa 温度与风场", layers=C["ht"]))
-
 # 各气压层综合图：该层高度场（气压场）+ 累积降水 + 该层风场
 for _level in fields.PL_LEVELS:
     register_product(ProductSpec(
@@ -54,3 +50,7 @@ for _level in (925, 850, 700):
 # ---------------------------------------------------------------- 变温（时段诊断量）
 register_product(ProductSpec(
     name="dt850", title="850 hPa 24 小时变温", layers=C["dt850"]))
+
+# ---------------------------------------------------------------- 台风（BUFR 轨迹，非格点场）
+register_product(ProductSpec(
+    name="tc_track", title="热带气旋集合轨迹", layers=("tc_track",)))

@@ -12,3 +12,4 @@ xarray
 cfgrib
 ecmwf-opendata
 requests
+pdbufr

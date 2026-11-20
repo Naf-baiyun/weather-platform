@@ -31,7 +31,21 @@ class FieldSpec:
     derive: Optional[Callable] = None    # {字段名: DataArray} -> DataArray
     step_delta: int = 0              # 相对 --step 的时效偏移（变温等时段量用）
     selector: tuple = ()             # 数据源私有选择键；GFS 用 (GRIB2 变量名, 层次, 时效描述)
-    data_format: str = "grib"        # grib / atcf；由各源的 adapter 决定取数链，编排层不判断
+    data_format: str = "grib"        # grib / atcf / bufr；由各源的 adapter 决定取数链，编排层不判断
+
+
+@dataclass(frozen=True)
+class StyleVariant:
+    """叠图语境下的观感风格覆盖（plot.resolve_layers 应用）。
+
+    白名单只含观感属性：换色 / 透明度 / 线宽 / 风羽长度。
+    刻度类字段（levels / norm / cmap / colorbar_ticks）刻意不在白名单里——
+    单图与叠图的数值语义必须完全一致。None 的字段沿用 LayerSpec 主风格。
+    """
+    colors: Any = None
+    alpha: Optional[float] = None
+    linewidths: Any = None
+    barb_length: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -39,7 +53,7 @@ class LayerSpec:
     """一个图层怎么画：颜色、色阶、线型、层级全在这里，业务分支为零。"""
     name: str
     field: Optional[str] = None      # 单字段图层；多字段图层（风羽 u/v）用 fields
-    kind: str = "contourf"           # contourf / contour / pcolormesh / barbs
+    kind: str = "contourf"           # contourf / contour / pcolormesh / barbs / tc_track
     levels: Optional[np.ndarray] = None
     cmap: Any = None                 # 字符串或 matplotlib Colormap 对象
     norm: Any = None                 # 可选：Normalize / BoundaryNorm，按数值精确映射颜色
@@ -63,6 +77,7 @@ class LayerSpec:
     barb_density: int = 45           # 自动抽稀时每个方向的目标个数（0.25° 约 1200 个风羽）
     barb_length: float = 4.0
     barb_increments: Optional[dict] = None   # m/s 量级；None 用 matplotlib 默认（节）
+    stack_style: Optional[StyleVariant] = None  # 叠图观感变体；None = 永远原风格
 
 
 @dataclass(frozen=True)
@@ -71,6 +86,63 @@ class ProductSpec:
     name: str
     title: str
     layers: tuple
+
+
+@dataclass(frozen=True)
+class TrackPoint:
+    """台风轨迹单点：时效（小时）+ 位置 + 可选强度。"""
+    tau: int
+    lat: float
+    lon: float
+    wind: Optional[float] = None    # m/s
+    pmsl: Optional[float] = None    # hPa
+
+
+@dataclass(frozen=True)
+class StormTracks:
+    """一个风暴的轨迹集合：members 每项 = (成员号, 轨迹点序列)。
+
+    确定性轨迹成员号固定 0；集合轨迹成员号来自 ensembleMemberNumber。
+    """
+    storm_id: str
+    members: tuple = ()             # tuple[(int, tuple[TrackPoint, ...]), ...]
+
+    def mean_track(self):
+        """按 tau 对齐求集合平均轨迹；成员数 <= 1 时返回 None。"""
+        if len(self.members) < 2:
+            return None
+        by_tau = {}
+        for _, points in self.members:
+            for p in points:
+                by_tau.setdefault(p.tau, []).append(p)
+        out = []
+        for tau in sorted(by_tau):
+            pts = by_tau[tau]
+            winds = [p.wind for p in pts if p.wind is not None]
+            pmsls = [p.pmsl for p in pts if p.pmsl is not None]
+            out.append(TrackPoint(
+                tau=tau,
+                lat=sum(p.lat for p in pts) / len(pts),
+                lon=sum(p.lon for p in pts) / len(pts),
+                wind=sum(winds) / len(winds) if winds else None,
+                pmsl=sum(pmsls) / len(pmsls) if pmsls else None))
+        return tuple(out)
+
+    def extent(self, pad=4.0):
+        """轨迹点包围盒（外扩 pad 度），返回 (lon0, lat0, lon1, lat1)。"""
+        pts = [p for _, ps in self.members for p in ps]
+        lons = [p.lon for p in pts]
+        lats = [p.lat for p in pts]
+        return (min(lons) - pad, min(lats) - pad,
+                max(lons) + pad, max(lats) + pad)
+
+
+@dataclass(frozen=True)
+class TrackCollection:
+    """一次取数返回的全部风暴轨迹；status 见 plot.py 的 TC 状态契约。"""
+    stream: str = ""                # oper / enfo
+    status: str = "ok"              # ok / no_active_tc
+    storms: tuple = ()              # tuple[StormTracks, ...]
 
 
 # 三个字典对象始终保持不变，切换数据源时只换内容，模块内外引用全部有效。

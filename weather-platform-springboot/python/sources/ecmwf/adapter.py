@@ -2,7 +2,7 @@
 """ECMWF 适配器：把原来的取数四步包成 SourceAdapter 接口。"""
 from sources.base import SourceAdapter
 
-from . import source
+from . import source, track
 from .fields import PRECIP_WINDOW_HOURS
 
 
@@ -19,6 +19,8 @@ class EcmwfAdapter(SourceAdapter):
 
     def load_field(self, field, step, resol, data_root, area,
                    client, refresh, force_init):
+        if field.data_format == "bufr":     # 台风轨迹等非格点产品
+            return track.load_tracks(field, data_root, client, refresh, force_init)
         grib, init = source.resolve_data(
             client, data_root, field, step, resol,
             refresh=refresh, force_init=force_init)

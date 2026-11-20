@@ -15,8 +15,10 @@ stdout 最后一行输出 PLOT_RESULT=<json>，Java 可直接解析 PNG 绝对�
 import argparse
 import datetime as dt
 import json
+import math
 import re
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,6 +36,7 @@ REQUEST_FIELDS = frozenset({
     "elements", "product", "layers", "products", "all_products", "step", "steps",
     "step_range", "gif", "gif_interval", "init",
     "bbox", "area", "resol", "source", "basemap", "dpi", "provinces", "cities",
+    "palette_mode", "basin",
     "title", "offline", "refresh", "fig_width", "fig_height", "equal_aspect",
     "map_aspect", "standard_map", "strict_basemap",
 })
@@ -86,6 +89,13 @@ def build_parser():
                         help="不叠加区域配置的市级边界与市名（如广东省）")
     parser.add_argument("--offline", action="store_true", help="只用本地缓存，不联网")
     parser.add_argument("--refresh", action="store_true", help="在线模式强制重新拉数")
+    parser.add_argument("--palette-mode", dest="palette_mode",
+                        choices=("auto", "single", "stack"), default="auto",
+                        help="叠图风格模式：auto=自由叠图且含填色层时启用图层变体；"
+                             "single=永远原风格；stack=强制启用变体")
+    parser.add_argument("--basin", default="w",
+                        help="台风轨迹洋区过滤（仅 tc_track 用）：w/e/l/s/p，"
+                             "逗号分隔多选，all=不过滤；默认 w 西北太平洋")
     return parser
 
 
@@ -251,6 +261,11 @@ def build_request(argv=None):
     if raw["map_aspect"] is not None and not 0.8 <= raw["map_aspect"] <= 3.0:
         raise ValueError(f"map_aspect 需在 0.8~3.0 之间，收到 {raw['map_aspect']}")
 
+    if raw["palette_mode"] not in ("auto", "single", "stack"):
+        raise ValueError(f"paletteMode={raw['palette_mode']!r} 非法，可用：auto/single/stack")
+    raw["basin"] = str(raw["basin"] or "").lower().strip()
+    if raw["basin"] and not re.fullmatch(r"[welpsa]+(,[welpsa]+)*|all", raw["basin"]):
+        raise ValueError(f"basin={raw['basin']!r} 非法，可用 w/e/l/s/p/all，逗号分隔")
     for key, allowed in (("source", SOURCES), ("basemap", BASEMAPS),
                          ("area", areas.AREAS)):
         if raw[key] not in allowed:
@@ -317,6 +332,9 @@ def describe(args, adapter):
                 "refresh": {"type": "bool", "default": False},
                 "standardMap": {"type": "string", "default": None,
                                 "desc": "标准地图清单 JSON 路径；启用后只画清单里的已审核边界并标注审图号"},
+                "basin": {"type": "string", "default": "w",
+                          "desc": "台风轨迹洋区过滤（仅 tc_track）：w/e/l/s/p，逗号分隔多选，all=不过滤；"
+                                  "无匹配风暴时不出图，PLOT_RESULT 返回 status=no_active_tc/no_tc_in_basin"},
                 "strictBasemap": {"type": "bool", "default": False,
                                   "desc": "底图加载失败直接退出码 2；启用 standardMap 时自动强制为 true"},
                 "figWidth": {"type": "float", "default": DEFAULT_FIGSIZE[0], "range": [4, 40],
@@ -362,11 +380,45 @@ def describe(args, adapter):
     }
 
 
+def _apply_stack_style(layers, stacked, mode):
+    """叠图语境下应用图层风格变体（LayerSpec.stack_style）。
+
+    只覆盖观感属性（颜色/透明度/线宽/旗长），不碰任何刻度——单图与叠图的
+    数值语义完全一致。
+    - auto：自由叠图（要素/图层数 > 1）且组合里含填色层时启用——填色层是
+      视觉冲突的唯一来源，纯线类组合不需要变体
+    - single：永不启用
+    - stack：强制启用（对比调试用）
+    """
+    if mode == "single" or not layers:
+        return layers
+    if mode == "auto":
+        has_fill = any(layer.kind in ("contourf", "pcolormesh") for layer in layers)
+        if not (stacked and has_fill):
+            return layers
+    out = []
+    for layer in layers:
+        variant = layer.stack_style
+        if variant is None:
+            out.append(layer)
+            continue
+        patch = {name: getattr(variant, name) for name in
+                 ("colors", "alpha", "linewidths", "barb_length")
+                 if getattr(variant, name, None) is not None}
+        out.append(replace(layer, **patch) if patch else layer)
+    return out
+
+
 def resolve_layers(args):
-    """返回 (图层列表, 中文标题主体, 组合 ID)；产品、要素、自由组合都只是图层列表。"""
+    """返回 (图层列表, 中文标题主体, 组合 ID)；产品、要素、自由组合都只是图层列表。
+
+    出图方式决定叠图语境：单个产品 / 单个要素永远原风格（配方是调好的）；
+    自由叠图（要素或图层数 > 1）按 palette-mode 决定是否应用风格变体。
+    """
     if getattr(args, "elements", None):
-        return spec.resolve_elements(args.elements)
-    if args.layers:
+        stacked = len(element_names(args.elements)) > 1
+        layers, title, combo = spec.resolve_elements(args.elements)
+    elif args.layers:
         names = [n.strip() for n in args.layers.split(",") if n.strip()]
         unknown = [n for n in names if n not in spec.LAYERS]
         if unknown:
@@ -374,14 +426,18 @@ def resolve_layers(args):
         layers = spec.validate_stack([spec.LAYERS[n] for n in names])
         fixed = spec.single_colorbar(layers)
         title = "与".join(layer.label or layer.name for layer in fixed)
-        return fixed, title, "-".join(names)
-
-    product_name = args.product or "t2m"
-    if product_name not in spec.PRODUCTS:
-        raise ValueError(f"未知产品 {product_name}，可用产品：{sorted(spec.PRODUCTS)}")
-    product = spec.PRODUCTS[product_name]
-    layers = spec.validate_stack([spec.LAYERS[n] for n in product.layers])
-    return layers, product.title, product_name
+        combo = "-".join(names)
+        stacked = len(names) > 1
+    else:
+        product_name = args.product or "t2m"
+        if product_name not in spec.PRODUCTS:
+            raise ValueError(f"未知产品 {product_name}，可用产品：{sorted(spec.PRODUCTS)}")
+        product = spec.PRODUCTS[product_name]
+        layers = spec.validate_stack([spec.LAYERS[n] for n in product.layers])
+        title, combo, stacked = product.title, product_name, False
+    layers = _apply_stack_style(layers, stacked,
+                                getattr(args, "palette_mode", "auto"))
+    return layers, title, combo
 
 
 def list_products():
@@ -394,6 +450,16 @@ def list_products():
                           "requires": list(f.requires), "step_delta": f.step_delta}
                    for name, f in spec.FIELDS.items()},
     }
+
+
+def _basin_set(raw):
+    """洋区过滤集合：空/all 返回空集（不过滤），否则 {"W", ...}。"""
+    if raw is None:
+        return set()
+    items = {p.strip().upper() for p in str(raw).split(",") if p.strip()}
+    if not items or items == {"ALL"}:
+        return set()
+    return items
 
 
 def run_plot(args, adapter):
@@ -450,6 +516,87 @@ def run_plot(args, adapter):
     if init is None:
         raise RuntimeError("图层没有可取数的字段")
 
+    # ---- 台风轨迹（BUFR，非格点场）：洋区过滤 + 轨迹驱动区域 + 状态契约 ----
+    tc = next((v for v in data.values() if isinstance(v, spec.TrackCollection)), None)
+    storm_ids = None
+    if tc is not None:
+        basins = _basin_set(getattr(args, "basin", "w"))
+        storms = tc.storms
+        if basins:
+            storms = tuple(s for s in storms if s.storm_id[-1:].upper() in basins)
+        if not storms:
+            status = "no_active_tc" if not tc.storms else "no_tc_in_basin"
+            ids = [s.storm_id for s in tc.storms]
+            print(f"[track] 状态 {status}（{' '.join(ids) or '无风暴'}），不出图")
+            return {"mode": "tc", "status": status, "storms": ids, "png": None,
+                    "source": args.source, "sourceLabel": adapter.display_name,
+                    "product": product_name, "init": None, "step": args.step,
+                    "area": args.area, "areaTag": args.area,
+                    "paletteMode": getattr(args, "palette_mode", "auto")}
+        # 弱系统集合散布大、多个风暴同图会互相污染视野：一个风暴一张图，
+        # 视野只由该风暴集合平均轨迹（预报共识路径）决定，外扩 5°；成员离群点
+        # 不参与定视野，超出画布自动裁剪
+        storm_ids = [s.storm_id for s in storms]
+        init_date, init_hour = init
+        entries = []
+        for storm in storms:
+            ref = storm.mean_track() or (storm.members[0][1] if storm.members else ())
+            if not ref:
+                print(f"[track] {storm.storm_id}: 无有效轨迹点，跳过")
+                continue
+            area = {"lon": (min(p.lon for p in ref) - 5.0, max(p.lon for p in ref) + 5.0),
+                    "lat": (min(p.lat for p in ref) - 5.0, max(p.lat for p in ref) + 5.0),
+                    "name": f"热带气旋 {storm.storm_id}", "cities": None}
+            # 地图框宽高比按真实跨度 + 纬度余弦校正计算（cos φ = 纬圈收缩率），
+            # 否则沿用中国区默认 1.45 会把窄高视野的海岸线纵向拉伸
+            lat_mid = 0.5 * (area["lat"][0] + area["lat"][1])
+            map_aspect = max(1.2, min(4.5, (area["lon"][1] - area["lon"][0])
+                                      * math.cos(math.radians(lat_mid))
+                                      / (area["lat"][1] - area["lat"][0])))
+            storm_data = {k: (spec.TrackCollection(stream=tc.stream, status="ok",
+                                                   storms=(storm,))
+                              if isinstance(v, spec.TrackCollection) else v)
+                          for k, v in data.items()}
+            area_tag = storm.storm_id
+            out_png = out_root / paths.png_name(
+                init_date, init_hour, args.step, product_name, area_tag, args.resol,
+                prefix=adapter.png_prefix)
+            meta = dict(init_date=init_date, init_hour=init_hour, step=args.step,
+                        resol=args.resol, source=args.source,
+                        source_label=adapter.display_name,
+                        resol_label=adapter.resol_label(args.resol))
+            title = (getattr(args, "title", None)
+                     or build_title(product_title, meta, area["name"]))
+            figsize = None
+            if getattr(args, "fig_width", None) or getattr(args, "fig_height", None):
+                figsize = (args.fig_width or DEFAULT_FIGSIZE[0],
+                           args.fig_height or DEFAULT_FIGSIZE[1])
+            png = render(layers, storm_data, area, meta, out_png, title=title,
+                         basemap=args.basemap, provinces=not args.no_provinces,
+                         cities=not args.no_cities, dpi=args.dpi,
+                         figsize=figsize, equal_aspect=args.equal_aspect,
+                         map_aspect=map_aspect, standard_map=standard_map,
+                         strict=strict)
+            entries.append({"png": str(png), "storm": storm.storm_id,
+                            "areaTag": area_tag, "areaName": area["name"],
+                            "extent": {"lon": list(area["lon"]),
+                                       "lat": list(area["lat"])},
+                            "title": title,
+                            "init": f"{init_date:%Y%m%d}{init_hour:02d}",
+                            "step": args.step, "product": product_name,
+                            "resol": args.resol})
+        if not entries:
+            raise RuntimeError("台风轨迹点为空，无法出图")
+        print(f"[track] 共出 {len(entries)} 张风暴图："
+              f"{', '.join(e['storm'] for e in entries)}")
+        return {"mode": "tc", "status": "ok", "storms": storm_ids,
+                "pngs": entries, "png": entries[0]["png"],
+                "source": args.source, "sourceLabel": adapter.display_name,
+                "product": product_name, "init": entries[0]["init"],
+                "step": args.step, "area": args.area,
+                "areaTag": entries[0]["areaTag"], "resol": args.resol,
+                "paletteMode": getattr(args, "palette_mode", "auto")}
+
     area_tag = areas.bbox_tag(bbox) if bbox else args.area
 
     init_date, init_hour = init
@@ -483,6 +630,8 @@ def run_plot(args, adapter):
         "title": title,
         "standardMap": standard_map.approval_number if standard_map else None,
         "strictBasemap": strict,
+        "paletteMode": getattr(args, "palette_mode", "auto"),
+        "storms": storm_ids,
     }
 
 

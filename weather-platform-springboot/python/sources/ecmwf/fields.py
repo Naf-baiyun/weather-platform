@@ -201,3 +201,11 @@ register_field(FieldSpec(
     name="dt850", requires=("t850_t1", "t850_t0"),
     derive=temperature_tendency, units="°C",
     label="850 hPa 24 小时变温"))
+
+# ---------------------------------------------------------------- 台风轨迹
+# 开放数据的 tc 轨迹产品（BUFR，非格点场）：type=tf 等定制请求在 track.py，
+# data_format="bufr" 由适配器分发到轨迹取数链；selector[0] 是轨迹流（enfo 集合）
+register_field(FieldSpec(
+    name="tc_track", prefix="tc", param="tc", levtype="sfc",
+    data_format="bufr", selector=("enfo",),
+    units="", label="热带气旋集合轨迹（BUFR）"))

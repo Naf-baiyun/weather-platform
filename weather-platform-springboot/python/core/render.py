@@ -173,9 +173,149 @@ def _draw_barbs(ax, proj, layer, data, names):
                     u_values[window], v_values[window], **options)
 
 
+def _track_xy(points, max_gap=6):
+    """把轨迹点切成若干连续段：相邻点 tau 跳变超过 max_gap 小时即断开，
+    避免把成员跳跃/缺报的断点连成横穿地图的长直线。
+    返回 [(lons, lats), ...]，逐段绘制（不往坐标里塞 None/NaN，
+    shapely 对 NaN 坐标会刷 RuntimeWarning）。"""
+    segs, cur_lon, cur_lat, last_tau = [], [], [], None
+    for p in points:
+        if last_tau is not None and (p.tau - last_tau) > max_gap:
+            segs.append((cur_lon, cur_lat))
+            cur_lon, cur_lat = [], []
+        cur_lon.append(p.lon)
+        cur_lat.append(p.lat)
+        last_tau = p.tau
+    if cur_lon:
+        segs.append((cur_lon, cur_lat))
+    return segs
+
+
+TC_WIND_LEVELS = (    # 中国台风等级（GB/T 19201，10m 最大风速下限 m/s）
+    (17.2, "热带风暴", "#3b7dd8"),
+    (24.5, "强热带风暴", "#f5c542"),
+    (32.7, "台风", "#f28c28"),
+    (41.5, "强台风", "#e4572e"),
+    (51.0, "超强台风", "#c1121f"),
+)
+TC_TD_COLOR = "#8fc1e3"      # 热带低压（<17.2 m/s）
+TC_MISS_COLOR = "#b5b5b5"    # 强度缺测
+
+
+def _tc_level_color(wind):
+    """按 10m 最大风速返回等级颜色；缺测灰色。"""
+    if wind is None:
+        return TC_MISS_COLOR
+    if wind < TC_WIND_LEVELS[0][0]:
+        return TC_TD_COLOR
+    color = TC_WIND_LEVELS[0][2]
+    for th, _, c in TC_WIND_LEVELS:
+        if wind >= th:
+            color = c
+    return color
+
+
+def _phoon_marker():
+    """台风符号 marker：圆 + 右上/左下两条旋转弧臂（180° 对称）。
+
+    matplotlib 把 Path marker 按外接框最长边缩放到 markersize，臂长收在
+    圆半径 1.5 倍内让外接框接近方形，避免图标被压扁。
+    """
+    from matplotlib.path import Path
+    circle = Path.circle((0, 0), 0.40)
+    verts = [tuple(x) for x in circle.vertices]
+    codes = list(circle.codes)
+    for side in (1, -1):
+        verts += [(0.00 * side, 0.40),                     # 起点：圆顶/圆底
+                  (0.62 * side, 0.34), (0.55 * side, -0.02),   # 外缘甩出
+                  (0.42 * side, -0.26), (0.10 * side, -0.36)]  # 内缘收回
+        codes += [Path.MOVETO, Path.CURVE3, Path.CURVE3, Path.CURVE3, Path.CURVE3]
+    return Path(verts, codes)
+
+
+def _tc_colored_segments(points, max_gap=6):
+    """轨迹点按时效断链 + 等级变色切分，返回 [(lons, lats, color), ...]。"""
+    out, run_lon, run_lat, run_color, last_tau = [], [], [], None, None
+    for p in points:
+        color = _tc_level_color(p.wind)
+        broken = last_tau is not None and (p.tau - last_tau) > max_gap
+        if run_color is not None and (broken or color != run_color):
+            out.append((run_lon, run_lat, run_color))
+            run_lon, run_lat = [], []
+        run_lon.append(p.lon)
+        run_lat.append(p.lat)
+        run_color = color
+        last_tau = p.tau
+    if run_lon:
+        out.append((run_lon, run_lat, run_color))
+    return out
+
+
+def _tc_legend(ax):
+    """等级图例：热带低压圆点 + 各等级台风图标。"""
+    from matplotlib.lines import Line2D
+    handles = [Line2D([], [], marker="o", linestyle="none", markersize=5,
+                      mfc="white", mec=TC_TD_COLOR, label="热带低压")]
+    handles += [Line2D([], [], marker=_phoon_marker(), linestyle="none",
+                       markersize=11, mfc=color, mec=color, label=name)
+                for _, name, color in TC_WIND_LEVELS]
+    ax.legend(handles=handles, loc="upper right", fontsize=7,
+              framealpha=0.85, handletextpad=0.4, borderpad=0.4)
+
+
+def _draw_tc_track(ax, proj, layer, collection):
+    """台风轨迹：集合成员细线铺底 + 集合平均（或确定性）轨迹按强度着色，
+    每 24h 标时效；强度达热带风暴（≥17.2 m/s）的点改画小型台风图标，
+    等级颜色见图例。缺测强度的点为灰色。
+
+    collection: spec.TrackCollection。
+    """
+    for storm in collection.storms:
+        mean_pts = storm.mean_track()
+        for member_no, points in storm.members:
+            if not points:
+                continue
+            if mean_pts is None:        # 确定性轨迹：主线即唯一成员
+                for lons, lats, color in _tc_colored_segments(points):
+                    ax.plot(lons, lats, marker="o", markersize=3, color=color,
+                            linewidth=1.8, alpha=0.9, transform=proj, zorder=8)
+            else:                       # 集合成员：细线浅色铺底
+                for lons, lats in _track_xy(points):
+                    ax.plot(lons, lats, marker=".", markersize=2.5, color="#7fa8cc",
+                            linewidth=0.6, alpha=0.35, transform=proj, zorder=7)
+        # 时效标注画在均值（或唯一成员）轨迹上；颜色即强度，不再标气压数值
+        ref = mean_pts or (storm.members[0][1] if storm.members else ())
+        for p in ref:
+            if p.tau % 24 == 0:
+                color = _tc_level_color(p.wind)
+                if p.wind is not None and p.wind >= TC_WIND_LEVELS[0][0]:
+                    ax.plot(p.lon, p.lat, marker=_phoon_marker(), markersize=9,
+                            mfc=color, mec=color, transform=proj, zorder=9)
+                else:
+                    ax.plot(p.lon, p.lat, marker="o", markersize=4.5, mfc="white",
+                            mec=color, mew=1.2, transform=proj, zorder=9)
+                ax.text(p.lon + 0.5, p.lat + 0.5, f"+{p.tau}", fontsize=6.5,
+                        color="#1a1a1a", transform=proj, zorder=9)
+        if mean_pts is not None:
+            for lons, lats, color in _tc_colored_segments(mean_pts):
+                ax.plot(lons, lats, color=color, linewidth=2.2,
+                        transform=proj, zorder=8)
+        if ref:
+            start = ref[0]
+            ax.text(start.lon - 1.2, start.lat - 1.2, storm.storm_id,
+                    fontsize=8, fontweight="bold", color="#1a1a1a",
+                    transform=proj, zorder=9)
+        print(f"[track] {storm.storm_id}: "
+              f"{len(storm.members)} 条成员轨迹（{collection.stream}）")
+    _tc_legend(ax)
+    return None
+
+
 def _draw_layer(ax, proj, layer, data):
     """data: {字段名: 已换算单位的 DataArray}；单字段与多字段图层共用此入口。"""
     names = spec.layer_fields(layer)
+    if layer.kind == "tc_track":
+        return _draw_tc_track(ax, proj, layer, data[names[0]]), False
     if layer.kind == "barbs":
         return _draw_barbs(ax, proj, layer, data, names), False
     if len(names) != 1:
