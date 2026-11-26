@@ -11,15 +11,19 @@
 from dataclasses import replace
 
 import numpy as np
-from matplotlib.colors import Normalize
+from matplotlib.colors import BoundaryNorm, Normalize
 
-from core.spec import LayerSpec, StyleVariant, register_layer
+from core.spec import LayerSpec, register_layer
 from .palettes import (CMA_PRECIP_COLORS, CAPE_COLORS, WIND10_STOPS,
-                       WIND_SPEED_STOPS, T2M_TICKS, T2M_VMAX, T2M_VMIN,
+                       WIND_SPEED_STOPS, WIND_SPEED_LIGHT_STOPS,
+                       T2M_TICKS, T2M_VMAX, T2M_VMIN,
                        MOISTURE_STOPS, PRECIP_COLORS, PRECIP_OVER_COLOR,
-                       discrete, normalized, temperature_cmap, tendency_cmap)
+                       PTYPE_COLORS, PTYPE_TICKLABELS, QDIV_VMIN, QDIV_VMAX,
+                       MSLP_VMIN, MSLP_VMAX, MSLP_CENTER,
+                       discrete, normalized, mslp_cmap, qdiv_cmap,
+                       temperature_cmap, tendency_cmap)
 
-PL_LEVELS = (925, 850, 700, 500)
+PL_LEVELS = (925, 850, 700, 500, 200)     # 200 hPa 供高空急流产品使用
 
 # 2 米温度（及所有温度类要素）：-60 … 48°C，每 1°C 一层
 T2M_LEVELS = np.arange(T2M_VMIN, T2M_VMAX + 1, 1)
@@ -31,28 +35,65 @@ INTERVAL_LEVELS = np.array([0.1, 2, 4, 8, 15, 30], dtype=float)
 CAPE_LEVELS = np.array(
     [0, 50, 100, 200, 400, 700, 1000, 1500, 2000, 3000, 4000, 5000], dtype=float)
 
-# 500 hPa：588 粗红、高于 588 深紫、其余淡灰
+# 500 hPa：588 粗红、高于 588 深紫、其余淡灰；步长 2 dagpm
 LINE_588 = 588.0
-GH_LOW = np.arange(480, LINE_588, 4, dtype=float)
-GH_HIGH = np.arange(LINE_588 + 4, 620, 4, dtype=float)
+GH_LOW = np.arange(480, LINE_588, 2, dtype=float)
+GH_HIGH = np.arange(LINE_588 + 2, 620, 2, dtype=float)
 GH_LEVELS = np.concatenate((GH_LOW, [LINE_588], GH_HIGH))
 GH_COLORS = (["#4a4a4a"] * len(GH_LOW) + ["#d40000"]
              + ["#4a148c"] * len(GH_HIGH))
 GH_WIDTHS = ([1.0] * len(GH_LOW) + [2.6] + [1.5] * len(GH_HIGH))
 
-# 500 hPa 以下各层的位势高度线：每 8 dagpm 一条，逐层量程不同
+# 各气压层的位势高度线：每 8 dagpm 一条，逐层量程不同。
+# 单位必须是 dagpm（字段 to_dagpm 已把 GRIB 位势除以 10），旧值误用了 gpm 量级
+# （925/850/700 大了 10 倍），导致等值线区间完全超出数据、图上一条线都没有。
 GH_PLANE_LEVELS = {
-    925: np.arange(640, 941, 8, dtype=float),
-    850: np.arange(1200, 1611, 8, dtype=float),
-    700: np.arange(2760, 3281, 8, dtype=float),
+    925: np.arange(8, 105, 8, dtype=float),      # 实测约 9~96 dagpm
+    850: np.arange(72, 177, 8, dtype=float),     # 实测约 77~165 dagpm
+    700: np.arange(216, 337, 8, dtype=float),    # 实测约 225~325 dagpm
+    200: np.arange(1080, 1261, 8, dtype=float),  # 实测约 1075~1258 dagpm
 }
+
+# 200 hPa 南亚高压：业务特征线约 1252 dagpm，高度线每 8 dagpm 一条，
+# 取 ≥1256 dagpm（最接近且超过特征线）为红色加粗，其余深灰加粗。
+SAH_RED_LINE = 1256.0
+GH200_COLORS = tuple(
+    "#d40000" if v >= SAH_RED_LINE else "#2a2a2a"
+    for v in GH_PLANE_LEVELS[200])
+GH200_WIDTHS = tuple(
+    2.6 if v >= SAH_RED_LINE else 1.3
+    for v in GH_PLANE_LEVELS[200])
 
 # 10 米风速填色：0~40 m/s，每 4 m/s 一档
 WIND10_LEVELS = np.arange(0, 41, 4, dtype=float)
 WIND10_TICKS = np.arange(0, 41, 4, dtype=float)
 
-# 水汽通量模分档（g/(cm·hPa·s)）：1 起画，暴雨输送带典型值 8~20，≥30 已经极强
-FLUX_LEVELS = np.array([1, 2, 4, 6, 8, 10, 14, 18, 24, 30], dtype=float)
+# 阵风填色：单独细化到每 2 m/s 一档、色标每 2 m/s 标数（风速产品仍用每 4）
+GUST_LEVELS = np.arange(0, 41, 2, dtype=float)
+GUST_TICKS = np.arange(0, 41, 2, dtype=float)
+
+# 气压层风速填色：只填 ≥6 m/s 的大值区，弱风区透明（急流/低空急流大值突出）
+WSPD_THRESHOLD = 6.0
+WSPD_VMAX = 40.0
+WSPD_LEVELS = np.arange(WSPD_THRESHOLD, WSPD_VMAX + 2, 2, dtype=float)
+WSPD_TICKS = np.arange(WSPD_THRESHOLD, WSPD_VMAX + 1, 4, dtype=float)
+
+# 整层可降水量（mm）：1 mm 一档共 70 档连续渐变，中国区域典型 5~70
+PWAT_LEVELS = np.arange(1, 71, 1, dtype=float)
+PWAT_TICKS = np.arange(10, 71, 10, dtype=float)
+
+# 水汽通量散度（1e-7 g/(cm²·hPa·s)）：辐合为负，暴雨落区对应辐合大值
+QDIV_LEVELS = np.arange(QDIV_VMIN, QDIV_VMAX + 1, 2, dtype=float)
+
+# 降水相态分类（BoundaryNorm 分类填色）：0 无 / 1 雨 / 2 冻雨 / 3 冰粒 / 4 雪。
+# 边界必须用半整数：相态码是整数，若 levels 用 0/1/2... 整数边界，BoundaryNorm
+# 会把码 4 归到 [3,4) 显示成冰粒蓝，整体错位一格；半整数边界让整数码落在色块中心。
+PTYPE_LEVELS = np.array([-0.5, 0.5, 1.5, 2.5, 3.5, 4.5], dtype=float)
+PTYPE_TICKS = np.array([0, 1, 2, 3, 4], dtype=float)
+
+# 水汽通量模分档（g/(cm·hPa·s)）：1 g 一档共 30 档连续渐变，1 起画
+FLUX_LEVELS = np.arange(1, 31, 1, dtype=float)
+FLUX_TICKS = np.arange(5, 31, 5, dtype=float)
 
 BARB_INCREMENTS = {"half": 1, "full": 2, "flag": 10}   # m/s，不用 matplotlib 的节语义
 
@@ -125,6 +166,35 @@ def _build_templates():
             levels=np.arange(900, 1061, 5), colors="black", linewidths=1.2,
             alpha=0.85, smooth=3, zorder=4, clabel=True, clabel_fmt="%.0f",
             fontsize=7, label="海平面气压等值线（hPa）"),
+        # 海平面气压填色：低压蓝 → 近白 → 高压红，与 500 hPa 高度线叠加使用
+        "msl_fill": LayerSpec(
+            name="msl_fill", field="msl", kind="contourf",
+            levels=np.arange(MSLP_VMIN, MSLP_VMAX + 1, 5),
+            cmap=mslp_cmap(), norm=Normalize(vmin=MSLP_VMIN, vmax=MSLP_VMAX),
+            extend="both", alpha=0.85, zorder=1, colorbar=True,
+            colorbar_label="海平面气压（hPa）",
+            colorbar_ticks=np.arange(940, 1051, 10, dtype=float),
+            label=f"海平面气压填色（低压蓝 / {MSLP_CENTER:g} hPa 近白 / 高压红）"),
+        # 填色的灰色分界线：与填色同 levels，细线 + 数字，勾勒气压梯度边界并标气压值
+        "msl_gray_contour": LayerSpec(
+            name="msl_gray_contour", field="msl", kind="contour",
+            levels=np.arange(MSLP_VMIN, MSLP_VMAX + 1, 5),
+            colors="#666666", linewidths=0.7, alpha=0.85, smooth=0,
+            zorder=4, clabel=True, clabel_fmt="%.0f", fontsize=7,
+            label="海平面气压灰色分界线（每 4 hPa，标气压值）"),
+        # 全图最高/最低气压：H/L 在上、数值在下
+        "msl_extrema": LayerSpec(
+            name="msl_extrema", field="msl", kind="extrema",
+            extrema_radius=8, extrema_min=998.0, extrema_max=1030.0,
+            extrema_min_sep=24, extrema_fontsize=11, zorder=6,
+            label="显著高/低压中心（H≥1030 红 / L≤998 蓝，标中心值）"),
+        # 累积降水等值线：与相态填色叠加，标雨量数值（产品 rain_phase 用）
+        "tp_contour": LayerSpec(
+            name="tp_contour", field="tp", kind="contour",
+            levels=np.array([0.1, 1, 5, 10, 25, 50, 100, 250], dtype=float),
+            colors="#3a3a3a", linewidths=0.7, alpha=0.9, smooth=0,
+            zorder=3, clabel=True, clabel_fmt="%g", fontsize=6,
+            label="累积降水量等值线（mm，标数值）"),
         "tp_fill": LayerSpec(
             name="tp_fill", field="tp", kind="contourf",
             levels=ACCUM_LEVELS,
@@ -153,11 +223,32 @@ def _build_templates():
             colorbar_ticks=WIND10_TICKS, label="10米风速填色"),
         "uv10_barbs": LayerSpec(
             name="uv10_barbs", fields=("u10", "v10"), kind="barbs",
-            colors="#1a1a1a", linewidths=0.6, alpha=0.8, zorder=5,
-            barb_length=5.5, barb_density=60, barb_increments=dict(BARB_INCREMENTS),
-            # 主风格深灰大旗（压等压线等线类底图够清晰）；叠在填色上换淡灰小旗
-            stack_style=StyleVariant(colors="#9e9e9e", alpha=0.55, barb_length=4.6),
+            colors="#3a3a3a", linewidths=0.6, alpha=0.8, zorder=5,
+            barb_length=4.5, barb_density=70, barb_increments=dict(BARB_INCREMENTS),
+            # 深灰大旗，单一风格：预置产品与自由叠图观感一致
             label="10米风羽（m/s）"),
+        # 10 米阵风：官方直接提供的成品量（EC 10fg / GFS GUST），色阶沿用 10 米风速、刻度细化到 2 m/s
+        "gust_fill": LayerSpec(
+            name="gust_fill", field="gust", kind="contourf",
+            levels=GUST_LEVELS, cmap=normalized("gust", WIND10_STOPS, 0.0, 40.0),
+            norm=Normalize(vmin=0.0, vmax=40.0), extend="max", alpha=0.85,
+            zorder=1, colorbar=True, colorbar_label="10米阵风（m/s）",
+            colorbar_ticks=GUST_TICKS, label="10米阵风填色（每 2 m/s）"),
+        # 整层可降水量：暴雨潜势的整柱指标，湿区越深水汽越足
+        "pwat_fill": LayerSpec(
+            name="pwat_fill", field="pwat", kind="contourf",
+            levels=PWAT_LEVELS, cmap="YlGnBu", extend="max", alpha=0.9,
+            zorder=1, colorbar=True, colorbar_label="整层可降水量（mm）",
+            colorbar_ticks=PWAT_TICKS, label="整层可降水量填色"),
+        # 降水相态：分类填色（BoundaryNorm），色标用文字标签代替数字档位
+        "ptype_fill": LayerSpec(
+            name="ptype_fill", field="ptype", kind="contourf",
+            levels=PTYPE_LEVELS, cmap=discrete("ptype", PTYPE_COLORS),
+            norm=BoundaryNorm(PTYPE_LEVELS, len(PTYPE_COLORS)),
+            extend="neither", alpha=0.85, zorder=1, colorbar=True,
+            colorbar_label="降水相态",
+            colorbar_ticks=PTYPE_TICKS, colorbar_ticklabels=PTYPE_TICKLABELS,
+            label="降水相态填色（雨/冻雨/冰粒/雪）"),
     }
 
     templates.update(_isotherm_layers("t2m", "t2m", "2米温度"))
@@ -169,21 +260,28 @@ def _build_templates():
         levels=GH_LEVELS, colors=GH_COLORS, linewidths=GH_WIDTHS,
         smooth=3, zorder=4, clabel=True, clabel_fmt="%.0f", fontsize=7,
         label="500 hPa 位势高度线（588 粗红 / >588 深紫，dagpm）")
-    # 其余层次统一深灰等高线，每 8 dagpm 一条；填色叠加时保证清晰可读
+    # 200 hPa：普通高度线黑色加粗，≥1256 dagpm（南亚高压强度）红色加粗；
+    # 其余层次仍是深灰等高线，每 8 dagpm 一条。
     for level, levels in GH_PLANE_LEVELS.items():
+        if level == 200:
+            colors, widths = GH200_COLORS, GH200_WIDTHS
+            label = "200 hPa 位势高度线（每 8 dagpm，深灰；≥1256 dagpm 南亚高压红色加粗）"
+        else:
+            colors, widths = "#5a5a5a", 1.0
+            label = f"{level} hPa 位势高度线（每 8 dagpm，深灰）"
         templates[f"gh{level}_contour"] = LayerSpec(
             name=f"gh{level}_contour", field=f"gh{level}", kind="contour",
-            levels=levels, colors="#3a3a3a", linewidths=1.0, alpha=1.0,
+            levels=levels, colors=colors, linewidths=widths, alpha=1.0,
             smooth=3, zorder=4, clabel=True, clabel_fmt="%.0f", fontsize=6.5,
-            label=f"{level} hPa 位势高度线（每 8 dagpm，深灰）")
+            label=label)
 
     # 850 hPa 24 小时变温：橙（升温→红）/ 蓝（降温→紫）发散色阶，0 附近近白
     templates["dt850_fill"] = LayerSpec(
         name="dt850_fill", field="dt850", kind="contourf",
-        levels=np.arange(-12, 13, 1), cmap=tendency_cmap(),
+        levels=np.arange(-12, 12.01, 0.5), cmap=tendency_cmap(),
         norm=Normalize(vmin=-12.0, vmax=12.0), extend="both", zorder=1,
         colorbar=True, colorbar_label="850 hPa 24h 变温（°C）",
-        colorbar_ticks=np.arange(-12, 13, 2, dtype=float),
+        colorbar_ticks=np.arange(-12, 12.01, 1, dtype=float),
         label="850 hPa 变温填色（橙暖 / 蓝冷）")
     templates["dt850_contour"] = LayerSpec(
         name="dt850_contour", field="dt850", kind="contour",
@@ -201,8 +299,11 @@ def _build_templates():
 
     r_cmap = normalized("rh_pl", MOISTURE_STOPS, 0.0, 100.0)
     r_norm = Normalize(vmin=0.0, vmax=100.0)
-    r_ticks = np.arange(0, 101, 10, dtype=float)
+    r_ticks = np.arange(0, 101, 5, dtype=float)
     q_levels = np.arange(2, 22, 2, dtype=float)
+    # 200 hPa 高空流场单独用浅色风速色标，其他气压层沿用原色阶
+    wspd_light = normalized("wspd200_light", WIND_SPEED_LIGHT_STOPS,
+                            WSPD_THRESHOLD, WSPD_VMAX)
     for level in PL_LEVELS:
         # 水汽通量：通量模填色（弱通量区透明）+ 水汽风羽（q·V 分量）
         templates[f"qflux{level}_fill"] = LayerSpec(
@@ -210,28 +311,57 @@ def _build_templates():
             levels=FLUX_LEVELS, cmap="YlGnBu", extend="max", alpha=0.9,
             zorder=1, colorbar=True,
             colorbar_label=f"{level} hPa 水汽通量（g/(cm·hPa·s)）",
-            colorbar_ticks=FLUX_LEVELS,
+            colorbar_ticks=FLUX_TICKS,
             label=f"{level} hPa 水汽通量模填色")
         templates[f"quv{level}_barbs"] = LayerSpec(
             name=f"quv{level}_barbs", fields=(f"qu{level}", f"qv{level}"),
-            kind="barbs", colors="#1a1a1a", linewidths=0.5, alpha=0.8,
-            zorder=5, barb_length=4.8, barb_density=60,
+            kind="barbs", colors="#3a3a3a", linewidths=0.5, alpha=0.8,
+            zorder=5, barb_length=4.0, barb_density=70,
             barb_increments=dict(BARB_INCREMENTS),
-            stack_style=StyleVariant(colors="#9e9e9e", alpha=0.55, barb_length=4.2),
             label=f"{level} hPa 水汽风羽（q·V/g）")
+        # 200 hPa 急流风速大、风羽天然密集：抽稀目标减半、旗长略缩，避免压叠
+        barb_density, barb_length = ((45, 4.2) if level == 200 else (70, 4.5))
         templates[f"uv{level}_barbs"] = LayerSpec(
             name=f"uv{level}_barbs", fields=(f"u{level}", f"v{level}"),
-            kind="barbs", colors="#1a1a1a", linewidths=0.6, alpha=0.8,
-            zorder=5, barb_length=5.5, barb_density=60,
+            kind="barbs", colors="#3a3a3a", linewidths=0.6, alpha=0.8,
+            zorder=5, barb_length=barb_length, barb_density=barb_density,
             barb_increments=dict(BARB_INCREMENTS),
-            stack_style=StyleVariant(colors="#9e9e9e", alpha=0.55, barb_length=4.6),
             label=f"{level} hPa 风羽（m/s）")
+        if level == 200:
+            # 高空流场不用风旗（风羽），改用深灰风矢箭头；抽稀密度与 200 hPa 风羽一致
+            templates["uv200_quiver"] = LayerSpec(
+                name="uv200_quiver", fields=("u200", "v200"), kind="quiver",
+                colors="#4a4a4a", linewidths=0.6, alpha=0.9, zorder=5,
+                barb_density=30, quiver_width=0.0016,
+                label="200 hPa 风矢箭头（深灰，m/s）")
+        # 各层风速填色：只填 ≥6 m/s 大值区，弱风区透明（ECMWF 原 wind_speed.py 的画法提升为共享）
+        templates[f"wspd{level}_fill"] = LayerSpec(
+            name=f"wspd{level}_fill", field=f"wspd{level}", kind="contourf",
+            levels=WSPD_LEVELS,
+            cmap=(wspd_light if level == 200 else
+                  normalized("wspd_above6", WIND_SPEED_STOPS,
+                             WSPD_THRESHOLD, WSPD_VMAX)),
+            norm=Normalize(vmin=WSPD_THRESHOLD, vmax=WSPD_VMAX),
+            extend="max", alpha=(0.7 if level == 200 else 0.82),
+            zorder=1, colorbar=True,
+            colorbar_label=f"{level} hPa 风速 ≥ {WSPD_THRESHOLD:g} m/s（m/s）",
+            colorbar_ticks=WSPD_TICKS,
+            label=f"{level} hPa 风速 ≥ {WSPD_THRESHOLD:g} m/s 填色")
+        # 水汽通量散度：辐合（负，蓝紫）与辐散（正，橙红）发散填色
+        templates[f"qdiv{level}_fill"] = LayerSpec(
+            name=f"qdiv{level}_fill", field=f"qdiv{level}", kind="contourf",
+            levels=QDIV_LEVELS, cmap=qdiv_cmap(),
+            norm=Normalize(vmin=QDIV_VMIN, vmax=QDIV_VMAX),
+            extend="both", alpha=0.9, zorder=1, colorbar=True,
+            colorbar_label=f"{level} hPa 水汽通量散度（1e-7 g/(cm²·hPa·s)）",
+            colorbar_ticks=QDIV_LEVELS[::2],
+            label=f"{level} hPa 水汽通量散度填色（蓝=辐合）")
         templates[f"r{level}_fill"] = LayerSpec(
             name=f"r{level}_fill", field=f"r{level}", kind="contourf",
             levels=np.arange(0, 101, 5), cmap=r_cmap, norm=r_norm,
-            extend="neither", zorder=1, colorbar=True,
+            extend="both", zorder=1, colorbar=True,
             colorbar_label=f"{level} hPa 相对湿度（%）", colorbar_ticks=r_ticks,
-            label=f"{level} hPa 相对湿度填色")
+            label=f"{level} hPa 相对湿度填色（>100% 填最深蓝紫）")
         templates[f"q{level}_contour"] = LayerSpec(
             name=f"q{level}_contour", field=f"q{level}", kind="contour",
             levels=q_levels, colors="#2f6b8f", linewidths=0.6, alpha=0.85,
@@ -243,13 +373,15 @@ def _build_templates():
 COMMON_LAYER_NAMES = frozenset((
     "t2m_fill", "t2m_isotherm_minor", "t2m_isotherm_major", "t2m_zero",
     "t850_fill", "t850_isotherm_minor", "t850_isotherm_major", "t850_zero",
-    "cape_fill", "msl_contour", "gh500_contour", "sp_isobar",
+    "cape_fill", "msl_contour", "msl_fill", "msl_gray_contour", "msl_extrema",
+    "gh500_contour", "sp_isobar",
     *(f"gh{level}_contour" for level in GH_PLANE_LEVELS),
-    "tp_fill", "tp_interval_fill", "wspd10_fill", "uv10_barbs",
+    "tp_fill", "tp_contour", "tp_interval_fill", "wspd10_fill", "uv10_barbs",
     "dt850_fill", "dt850_contour",
     *(f"qflux{level}_fill" for level in PL_LEVELS),
     *(f"quv{level}_barbs" for level in PL_LEVELS),
     *(f"uv{level}_barbs" for level in PL_LEVELS),
+    "uv200_quiver",
     *(f"r{level}_fill" for level in PL_LEVELS),
     *(f"q{level}_contour" for level in PL_LEVELS)))
 

@@ -12,11 +12,12 @@
 import numpy as np
 
 from core.spec import FieldSpec, register_field
-from sources.shared.derive import (magnitude, temperature_tendency,
+from sources.shared.derive import (flux_divergence, magnitude,
+                                   temperature_tendency,
                                    vapour_flux_component, wind_speed)
 from .derived import precipitation_amount, precipitation_rate
 
-PL_LEVELS = (925, 850, 700, 500)     # 高空分析常用层次，样式与产品按此展开
+PL_LEVELS = (925, 850, 700, 500, 200)    # 200 hPa 供高空急流产品使用
 
 # GRIB 原始单位 → 业务显示单位，集中定义避免魔法数字散落在各条注册项里
 KELVIN_OFFSET = 273.15
@@ -111,6 +112,38 @@ register_field(FieldSpec(
     grib_names=("mucape", "cape"), units="J/kg",
     label="最不稳定对流有效位能（MUCAPE）"))
 
+# 10 米阵风：官方成品量，单位与风速一致，无需换算。
+# MARS 请求名是 10fg，cfgrib 读出的变量名是 fg10（ecCodes shortName），两者都要匹配
+register_field(FieldSpec(
+    name="gust", prefix="gust", param="10fg", levtype="sfc",
+    grib_names=("gust", "fg10", "10fg"), units="m/s", label="10米阵风"))
+
+# 整层可降水量：tcwv 单位 kg/m²，数值上等于 mm 水柱
+register_field(FieldSpec(
+    name="pwat", prefix="pwat", param="tcwv", levtype="sfc",
+    grib_names=("pwat", "tcwv"), units="mm", label="整层可降水量"))
+
+
+def _ptype_code_to_category(da):
+    """WMO 4680 天气现象码 → 相态码：0 无 / 1 雨 / 2 冻雨 / 3 冰粒 / 4 雪。
+
+    1 雨与 2 雷暴归入雨；缺测（NaN/缺测码）落到 else 即无降水。
+    """
+    v = np.asarray(da.values, dtype=float)
+    out = np.zeros_like(v)
+    out[np.isclose(v, 1) | np.isclose(v, 2)] = 1
+    out[np.isclose(v, 3)] = 2
+    out[np.isclose(v, 4)] = 3
+    out[np.isclose(v, 5)] = 4
+    return da.copy(data=out)
+
+
+# 降水相态：官方给 WMO 4680 分类码，映射成统一相态码供分类填色
+register_field(FieldSpec(
+    name="ptype", prefix="ptype", param="ptype", levtype="sfc",
+    grib_names=("ptype",), to_display=_ptype_code_to_category,
+    units="", label="降水相态"))
+
 
 # ---------------------------------------------------------------- 降水：累积量 → 时段量 → 小时雨强
 # 两个时效共用 prefix="tp"，靠文件名里的 f{step} 区分；step_delta 由编排层
@@ -180,6 +213,16 @@ for _level in PL_LEVELS:
         name=f"qflux{_level}", requires=(f"qu{_level}", f"qv{_level}"),
         derive=magnitude(f"qu{_level}", f"qv{_level}"),
         units="g/(cm·hPa·s)", label=f"{_level} hPa 水汽通量模"))
+
+
+# ---------------------------------------------------------------- 水汽通量散度：∇·F，辐合（负值）对应暴雨落区
+# 850 / 700 hPa 是低层水汽辐合的标准层次；纯派生，不新增下载
+for _level in (850, 700):
+    register_field(FieldSpec(
+        name=f"qdiv{_level}", requires=(f"qu{_level}", f"qv{_level}"),
+        derive=flux_divergence(f"qu{_level}", f"qv{_level}"),
+        units="1e-7 g/(cm²·hPa·s)",
+        label=f"{_level} hPa 水汽通量散度"))
 
 
 # ---------------------------------------------------------------- 变温（同一要素两个时效）

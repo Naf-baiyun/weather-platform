@@ -21,8 +21,11 @@ class SourceAdapter(ABC):
         return self.resol_labels.get(resol, resol)
 
     @abstractmethod
-    def make_client(self, resol):
-        """返回该源的下载客户端；离线模式由编排层传 None，这里不会被调用。"""
+    def make_client(self, resol, mirror=None):
+        """返回该源的下载客户端；mirror 是可选镜像（EC 有 azure/aws，GFS 忽略）。
+
+        离线模式由编排层传 None，这里不会被调用。
+        """
 
     @abstractmethod
     def load_field(self, field, step, resol, data_root, area,

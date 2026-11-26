@@ -14,8 +14,8 @@ class GfsAdapter(SourceAdapter):
     resol_labels = {"0p25": "0.25°"}
     default_resol = "0p25"
 
-    def make_client(self, resol):
-        return source.make_client(resol)
+    def make_client(self, resol, mirror=None):
+        return source.make_client(resol)      # GFS 无镜像，mirror 参数忽略
 
     def load_field(self, field, step, resol, data_root, area,
                    client, refresh, force_init):

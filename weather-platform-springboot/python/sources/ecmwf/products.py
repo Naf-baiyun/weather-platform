@@ -11,8 +11,8 @@ register_product(ProductSpec(
     name="wind10", title="10米风场", layers=C["wind10"]))
 
 register_product(ProductSpec(
-    name="sp", title="地面气压与 500 hPa 高度场",
-    layers=("sp_isobar", "gh500_contour")))
+    name="sp", title="海平面气压与 500 hPa 高度场",
+    layers=("msl_fill", "msl_gray_contour", "gh500_contour", "msl_extrema")))
 
 register_product(ProductSpec(
     name="cape", title="最不稳定对流有效位能（MUCAPE）", layers=C["cape"]))
@@ -34,11 +34,16 @@ register_product(ProductSpec(
 
 # ---------------------------------------------------------------- 高空
 # 各气压层综合图：该层高度场（气压场）+ 累积降水 + 该层风场
+# 另有只含高度场（气压）+ 风旗的版本，去掉降水填色，给不需要降水的场景用
 for _level in fields.PL_LEVELS:
     register_product(ProductSpec(
         name=f"wind{_level}",
         title=f"{_level} hPa 风场、降水与高度场",
         layers=(f"gh{_level}_contour", "tp_fill", f"uv{_level}_barbs")))
+    register_product(ProductSpec(
+        name=f"wind{_level}_analysis",
+        title=f"{_level} hPa 高度场与风场",
+        layers=(f"gh{_level}_contour", f"uv{_level}_barbs")))
 
 # 水汽通量：925 / 850 / 700 hPa，低层水汽输送与暴雨分析标准层次
 for _level in (925, 850, 700):
@@ -50,6 +55,42 @@ for _level in (925, 850, 700):
 # ---------------------------------------------------------------- 变温（时段诊断量）
 register_product(ProductSpec(
     name="dt850", title="850 hPa 24 小时变温", layers=C["dt850"]))
+
+# ---------------------------------------------------------------- 低层水汽诊断（与 qflux 成套）
+register_product(ProductSpec(
+    name="rh850", title="850 hPa 相对湿度与风",
+    layers=("r850_fill", "uv850_barbs")))
+
+register_product(ProductSpec(
+    name="rh700", title="700 hPa 相对湿度与风",
+    layers=("r700_fill", "uv700_barbs")))
+
+register_product(ProductSpec(
+    name="shum850", title="850 hPa 比湿与风",
+    layers=("q850_contour", "uv850_barbs")))
+
+# 整层可降水量：暴雨潜势的整柱指标
+register_product(ProductSpec(
+    name="pwat", title="整层可降水量", layers=("pwat_fill",)))
+
+# 水汽通量散度：辐合（负值，蓝色）与暴雨落区对应
+for _level in (850, 700):
+    register_product(ProductSpec(
+        name=f"qdiv{_level}",
+        title=f"{_level} hPa 水汽通量散度",
+        layers=(f"qdiv{_level}_fill",)))
+
+# ---------------------------------------------------------------- 地面成品量
+register_product(ProductSpec(
+    name="gust", title="10米阵风", layers=("gust_fill",)))
+
+register_product(ProductSpec(
+    name="ptype", title="降水相态", layers=("ptype_fill",)))
+
+# ---------------------------------------------------------------- 高空流场（位势高度 + 浅色风速色标 + 风矢箭头）
+register_product(ProductSpec(
+    name="jet200", title="200 hPa 高空流场",
+    layers=("wspd200_fill", "gh200_contour", "uv200_quiver")))
 
 # ---------------------------------------------------------------- 台风（BUFR 轨迹，非格点场）
 register_product(ProductSpec(

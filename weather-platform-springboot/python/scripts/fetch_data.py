@@ -12,7 +12,9 @@ stdout 最后一行 FETCH_RESULT=<json>，Java 可解析预热结果。
 import argparse
 import json
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -73,8 +75,13 @@ def main(argv=None):
     parser.add_argument("--step-range", nargs=3, type=int,
                         metavar=("START", "END", "INTERVAL"),
                         help="时效区间，如 --step-range 0 168 3")
-    parser.add_argument("--init", help="起报时次 YYYYMMDDHH；不传自动选最新可用")
+    parser.add_argument("--init", help="起报时次 YYYYMMDDHH；逗号分隔可一次拉多个批次"
+                                     "（如 2026112300,2026112312），不传自动选最新可用")
     parser.add_argument("--resol", default=None, help="分辨率，留空用该源默认")
+    parser.add_argument("--mirror", choices=("azure", "aws", "ecmwf"), default="azure",
+                        help="EC 镜像（GFS 忽略）：azure=微软云官方复制源，实测国内最快最稳")
+    parser.add_argument("--workers", type=int, default=12,
+                        help="并发下载线程数（1~16，默认 12）")
     parser.add_argument("--refresh", action="store_true", help="忽略缓存强制重新下载")
     args = parser.parse_args(argv)
 
@@ -96,46 +103,151 @@ def main(argv=None):
                    "interval": args.step_range[2]}
                   if args.step_range else None)
     steps = expand_steps(args.step, args.steps, step_range)
-    init = parse_init(args.init)
+    # --init 支持逗号分隔多批次：逐批下载，某批官方未发布按失败计数不中断
+    inits = [parse_init(part) for part in args.init.split(",")] \
+        if args.init else [None]
     data_root = paths.data_dir(args.source)
     fields = collect_fields(args)
+    mirror = args.mirror
+    workers = max(1, min(args.workers, 16))
+    mirror_note = f"，EC 镜像 {mirror}" if args.source == "ecmwf" else ""
     print(f"==> 数据源 {adapter.display_name}，分辨率 {adapter.resol_label(resol)}，"
-          f"{len(steps)} 个时效（{steps[0]}~{steps[-1]}h），{len(fields)} 个下载字段")
+          f"{len(steps)} 个时效（{steps[0]}~{steps[-1]}h），{len(fields)} 个下载字段，"
+          f"{len(inits)} 个起报批次，并发 {workers} 线程{mirror_note}")
 
-    client = adapter.make_client(resol)
-    ok, failed, errors = 0, 0, []
-    locked_init = init
+    # 并发下载：每个工作线程持有独立 client（requests.Session / ecmwf-opendata
+    # Client 都不宜多线程共享同一实例），thread-local 惰性创建
+    _tls = threading.local()
+
+    def thread_client():
+        c = getattr(_tls, "client", None)
+        if c is None:
+            c = _tls.client = adapter.make_client(resol, mirror)
+        return c
+
+    ok, failed, skipped, errors = 0, 0, 0, []
+    count_lock = threading.Lock()
+    locked_inits = []
     started = time.monotonic()
-    for step in steps:
-        for field in fields:
-            field_step = step + field.step_delta
-            if field_step < 0:
-                continue       # 时段诊断量的基准时效为负：该时效本来就没有这个字段
-            label = f"{field.name} f{field_step:03d}"
-            try:
-                _, this_init = adapter.load_field(
-                    field, field_step, resol, data_root, GLOBAL_AREA,
-                    client=client, refresh=args.refresh, force_init=locked_init)
-                if locked_init is None:
-                    locked_init = this_init     # 锁定首个字段发现的最新可用时次
-                    print(f"==> 起报时次锁定 {this_init[0]:%Y-%m-%d} {this_init[1]:02d}UTC")
-                ok += 1
-                print(f"[fetch] {label} ok")
-            except Exception as e:
-                failed += 1
-                errors.append({"field": field.name, "step": field_step,
-                               "error": f"{type(e).__name__}: {e}"})
-                print(f"[warn] {label} 失败：{type(e).__name__}: {e}")
+    prefetch_fn = getattr(adapter, "prefetch", None)
+
+    for batch_no, init in enumerate(inits, start=1):
+        # 1) 锁定起报时次：显式指定直接用；未指定时串行探测（并发下"首字段
+        #    锁定"无法成立，先用一个轻量字段试水）
+        locked_init = init
+        if locked_init is None:
+            probe_client = adapter.make_client(resol, mirror)
+            probe_done = False
+            for step in steps:
+                for field in fields:
+                    if step + field.step_delta < 0 or field.data_format == "bufr":
+                        continue
+                    try:
+                        _, got = adapter.load_field(
+                            field, step + field.step_delta, resol, data_root,
+                            GLOBAL_AREA, client=probe_client,
+                            refresh=args.refresh, force_init=None)
+                        locked_init = got
+                        print(f"==> 批次 {batch_no} 起报时次锁定 "
+                              f"{got[0]:%Y-%m-%d} {got[1]:02d}UTC")
+                        probe_done = True
+                        break
+                    except Exception as e:
+                        print(f"[probe] {field.name} f{step:03d} 不可用：{e}")
+                if probe_done:
+                    break
+            if not probe_done:
+                raise RuntimeError("近 3 天无可用数据，无法锁定起报时次")
+
+        # 2) 组装任务：支持 prefetch 的源（EC）按"时效 × 层型"合并成 bundle，
+        #    请求量除以字段数；不支持的源（GFS）逐字段并发
+        bundle_jobs = []      # (step, 该步的全部非派生 grib 字段)
+        field_jobs = []       # (field, field_step) 逐字段回退 / GFS 主路径
+        prefetchable = [f for f in fields if f.data_format == "grib"]
+        bufr_fields = [f for f in fields if f.data_format == "bufr"]
+        for step in steps:
+            step_fields = [f for f in prefetchable if step + f.step_delta >= 0]
+            if not step_fields:
+                continue
+            if prefetch_fn:
+                bundle_jobs.append((step, step_fields))
+            else:
+                field_jobs.extend((f, step + f.step_delta) for f in step_fields)
+        for f in bufr_fields:      # BUFR 轨迹整时次一个文件，每批只拉一次
+            field_jobs.append((f, steps[0] + f.step_delta))
+
+        # 3a) EC bundle 预取（并发跨时效）
+        if bundle_jobs and prefetch_fn:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {
+                    pool.submit(prefetch_fn, sf, step, resol, data_root,
+                                thread_client(), args.refresh, locked_init):
+                    (step, sf)
+                    for step, sf in bundle_jobs
+                }
+                for fut in as_completed(futures):
+                    step, sf = futures[fut]
+                    try:
+                        covered, failed_levtypes = fut.result()
+                        with count_lock:
+                            ok += len(covered)
+                        # 失败层型的字段回退逐字段
+                        for f in sf:
+                            if f.levtype in failed_levtypes:
+                                field_jobs.append((f, step + f.step_delta))
+                    except Exception as e:
+                        # bundle 整体失败：该步全部字段回退逐字段
+                        for f in sf:
+                            field_jobs.append((f, step + f.step_delta))
+                        print(f"[warn] bundle f{step:03d} 失败，回退逐字段："
+                              f"{type(e).__name__}: {e}")
+
+        # 3b) 逐字段并发下载（GFS 主路径 / EC 回退路径 / BUFR）
+        def _field_job(field, field_step):
+            c = thread_client()
+            adapter.load_field(field, field_step, resol, data_root, GLOBAL_AREA,
+                               client=c, refresh=args.refresh,
+                               force_init=locked_init)
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {
+                pool.submit(_field_job, f, fs): (f, fs)
+                for f, fs in field_jobs
+            }
+            for fut in as_completed(futures):
+                field, field_step = futures[fut]
+                label = f"{field.name} f{field_step:03d}"
+                try:
+                    fut.result()
+                    with count_lock:
+                        ok += 1
+                    print(f"[fetch] {label} ok")
+                except Exception as e:
+                    if "404" in str(e):
+                        # 该时效整文件未发布，属预期跳过
+                        with count_lock:
+                            skipped += 1
+                        print(f"[skip] {label} 官方未发布（404）")
+                    else:
+                        with count_lock:
+                            failed += 1
+                            errors.append({"field": field.name, "step": field_step,
+                                           "error": f"{type(e).__name__}: {e}"})
+                        print(f"[warn] {label} 失败：{type(e).__name__}: {e}")
+
+        if locked_init is not None:
+            locked_inits.append(locked_init)
 
     elapsed = time.monotonic() - started
-    init_tag = (f"{locked_init[0]:%Y%m%d}{locked_init[1]:02d}"
-                if locked_init else None)
+    init_tags = [f"{d:%Y%m%d}{h:02d}" for d, h in locked_inits]
     result = {
         "mode": "fetch", "source": args.source,
         "sourceLabel": adapter.display_name,
-        "resol": resol, "init": init_tag,
+        "resol": resol, "mirror": mirror, "workers": workers,
+        "init": init_tags[0] if len(init_tags) == 1 else (init_tags or None),
         "steps": steps, "fields": sorted({f.name for f in fields}),
-        "downloaded": ok, "failed": failed, "errors": errors,
+        "downloaded": ok, "failed": failed, "skippedUnpublished": skipped,
+        "errors": errors,
         "elapsedSeconds": round(elapsed, 1),
     }
     print("FETCH_RESULT=" + json.dumps(result, ensure_ascii=False))

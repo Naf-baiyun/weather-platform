@@ -46,3 +46,43 @@ def magnitude(x_name, y_name):
     def _calc(fields):
         return np.sqrt(fields[x_name] ** 2 + fields[y_name] ** 2)
     return _calc
+
+
+EARTH_RADIUS = 6.371e6    # 地球半径（m），球面经纬网格差分用
+DIV_SCALE = 1e5           # 每米散度 → 1e-7 g/(cm²·hPa·s) 业务量纲（×0.01 换厘米再 ×1e7）
+
+
+def flux_divergence(fx_name, fy_name):
+    """生成水汽通量散度派生函数：∇·F = [∂Fλ/∂λ + ∂(Fφ·cosφ)/∂φ] / (R·cosφ)。
+
+    输入是 g/(cm·hPa·s) 口径的通量分量（qu/qv，fields.py 派生），
+    在规则经纬网格上用 np.gradient 球面差分（纬度降序由坐标值自动处理）。
+    结果换算成业务惯用的 1e-7 g/(cm²·hPa·s) 数值：辐合为负（蓝色）、辐散为正。
+    """
+    def _calc(fields):
+        fx, fy = fields[fx_name], fields[fy_name]
+        lat = np.deg2rad(np.asarray(fx["latitude"].values, dtype=float))
+        lon = np.deg2rad(np.asarray(fx["longitude"].values, dtype=float))
+        cos_phi = np.cos(lat)
+        cos_grid = cos_phi[:, None]                       # (lat, 1)：按纬圈广播
+
+        d_fx_dlon = np.gradient(fx.values, lon, axis=1)
+        fy_cos = fy.values * cos_phi[:, None]
+        d_fycos_dphi = np.gradient(fy_cos, lat, axis=0)
+        div = (d_fx_dlon + d_fycos_dphi) / (EARTH_RADIUS * cos_grid)
+        return fx.copy(data=div * DIV_SCALE)
+    return _calc
+
+
+def precip_type(fields):
+    """GFS 四个相态 0/1 标识 → 相态码：0 无降水 / 1 雨 / 2 冻雨 / 3 冰粒 / 4 雪。
+
+    同时为 1 时按 雪 > 冰粒 > 冻雨 > 雨 的顺序覆盖（循环顺序即优先级），
+    与常规业务判读一致；缺测按无降水处理。
+    """
+    base = fields["crain"]
+    out = np.zeros(np.asarray(base.values, dtype=float).shape)
+    for name, code in (("crain", 1), ("cfrzr", 2), ("cicep", 3), ("csnow", 4)):
+        flag = np.nan_to_num(np.asarray(fields[name].values, dtype=float)) > 0.5
+        out[flag] = code
+    return base.copy(data=out)

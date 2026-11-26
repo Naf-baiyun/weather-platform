@@ -51,7 +51,8 @@ def temperature_cmap(n=256):
     return gradient("temperature_t2", T2M_ANCHORS, T2M_VMIN, T2M_VMAX, n)
 
 
-# 干 → 湿（相对湿度填色）：棕 → 米白 → 绿 → 青 → 蓝紫
+# 干 → 湿（相对湿度填色）：棕 → 米白 → 浅绿 → 青 → 蓝紫（原始配色）；
+# 与已生成的 rh700 旧图保持一致；刻度仍为每 5%，extend="both" 不留白。
 MOISTURE_STOPS = (
     (0.00, "#5b3a21"),
     (0.10, "#8c6239"),
@@ -84,6 +85,41 @@ def tendency_cmap(vmin=-12.0, vmax=12.0, n=256):
     return gradient("temperature_tendency", TENDENCY_ANCHORS, vmin, vmax, n)
 
 
+# 海平面气压发散色阶：以 1000 hPa 为分界——左侧蓝、右侧红，中间近白自然过渡。
+# 量程覆盖实测 936~1042 hPa；两端适度加深让高/低压有区分度，但不用暗红/暗蓝压过高度线。
+MSLP_VMIN, MSLP_VMAX, MSLP_CENTER = 930.0, 1050.0, 1000.0
+MSLP_ANCHORS = (
+    (930.0, "#225ea8"),   # 极低压：深蓝
+    (960.0, "#3b82c4"),   # 低压：中蓝
+    (985.0, "#7db8db"),   # 较弱低压：浅蓝
+    (995.0, "#c6e0ee"),   # 接近分界：极浅蓝
+    (1000.0, "#f7f7f7"),  # 分界线：近白
+    (1008.0, "#fbd1c4"),  # 弱高压：极浅红
+    (1015.0, "#f4a189"),  # 高压：淡红
+    (1030.0, "#e3674e"),  # 1030 为明显红色
+    (1040.0, "#c94a3c"),  # 强高压：深红
+    (1050.0, "#a92c2c"),  # 极高压：更深红（非暗红）
+)
+
+
+def mslp_cmap(n=256):
+    return gradient("mslp_blue_white_red", MSLP_ANCHORS, MSLP_VMIN, MSLP_VMAX, n)
+
+
+# 水汽通量散度发散色阶：与变温同一形状（负值=辐合蓝紫，正值=辐散橙红），量程 ±10
+QDIV_VMIN, QDIV_VMAX = -10.0, 10.0
+QDIV_ANCHORS = tuple((v / 12.0 * QDIV_VMAX, c) for v, c in TENDENCY_ANCHORS)
+
+
+def qdiv_cmap(n=256):
+    return gradient("vapour_flux_divergence", QDIV_ANCHORS, QDIV_VMIN, QDIV_VMAX, n)
+
+
+# 降水相态分类色阶：0 无降水（白）/ 1 雨（亮绿）/ 2 冻雨（粉）/ 3 冰粒（亮蓝）/ 4 雪（灰）
+PTYPE_COLORS = ("#ffffff", "#2ecc71", "#f06292", "#29b6f6", "#9e9e9e")
+PTYPE_TICKLABELS = ("无", "雨", "冻雨", "冰粒", "雪")
+
+
 # 风速大值区（>=6 m/s）：浅黄 → 橙 → 红 → 深红。刻意不用紫色，避免与 588 线深紫混淆
 WIND_SPEED_STOPS = (
     (0.00, "#fff7bc"),
@@ -92,6 +128,17 @@ WIND_SPEED_STOPS = (
     (0.58, "#f47b3c"),
     (0.78, "#d9382f"),
     (1.00, "#8c1d18"),
+)
+
+# 200 hPa 高空流场专用浅色风速色阶：同一黄橙红色系但整体提亮降饱和，
+# 让深灰高度线与风矢箭头压在填色上时更清楚，也避免大面积深红盖住地图。
+WIND_SPEED_LIGHT_STOPS = (
+    (0.00, "#fffdf5"),
+    (0.18, "#fff3d2"),
+    (0.38, "#ffe1b4"),
+    (0.58, "#f9c7a8"),
+    (0.78, "#efa4a1"),
+    (1.00, "#cf7676"),
 )
 
 # 10 米风速全量程填色：蓝（微风）→ 青 → 绿 → 黄 → 橙 → 红 → 紫红（大风）

@@ -18,7 +18,6 @@ import json
 import math
 import re
 import sys
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -36,7 +35,7 @@ REQUEST_FIELDS = frozenset({
     "elements", "product", "layers", "products", "all_products", "step", "steps",
     "step_range", "gif", "gif_interval", "init",
     "bbox", "area", "resol", "source", "basemap", "dpi", "provinces", "cities",
-    "palette_mode", "basin",
+    "basin", "mirror",
     "title", "offline", "refresh", "fig_width", "fig_height", "equal_aspect",
     "map_aspect", "standard_map", "strict_basemap",
 })
@@ -72,6 +71,8 @@ def build_parser():
     parser.add_argument("--resol", default=None,
                         help="格点分辨率，留空用该数据源默认值（见 --describe 的 resols）")
     parser.add_argument("--basemap", choices=BASEMAPS, default="10m")
+    parser.add_argument("--mirror", choices=("azure", "aws", "ecmwf"), default="azure",
+                        help="EC 数据镜像（GFS 忽略）：azure=微软云官方复制源，实测国内最快最稳")
     parser.add_argument("--standard-map", help="标准地图清单 JSON 路径（带审图号的边界数据）")
     parser.add_argument("--strict-basemap", action="store_true",
                         help="底图加载失败即报错退出，不允许残缺底图出图")
@@ -89,10 +90,6 @@ def build_parser():
                         help="不叠加区域配置的市级边界与市名（如广东省）")
     parser.add_argument("--offline", action="store_true", help="只用本地缓存，不联网")
     parser.add_argument("--refresh", action="store_true", help="在线模式强制重新拉数")
-    parser.add_argument("--palette-mode", dest="palette_mode",
-                        choices=("auto", "single", "stack"), default="auto",
-                        help="叠图风格模式：auto=自由叠图且含填色层时启用图层变体；"
-                             "single=永远原风格；stack=强制启用变体")
     parser.add_argument("--basin", default="w",
                         help="台风轨迹洋区过滤（仅 tc_track 用）：w/e/l/s/p，"
                              "逗号分隔多选，all=不过滤；默认 w 西北太平洋")
@@ -261,13 +258,11 @@ def build_request(argv=None):
     if raw["map_aspect"] is not None and not 0.8 <= raw["map_aspect"] <= 3.0:
         raise ValueError(f"map_aspect 需在 0.8~3.0 之间，收到 {raw['map_aspect']}")
 
-    if raw["palette_mode"] not in ("auto", "single", "stack"):
-        raise ValueError(f"paletteMode={raw['palette_mode']!r} 非法，可用：auto/single/stack")
     raw["basin"] = str(raw["basin"] or "").lower().strip()
     if raw["basin"] and not re.fullmatch(r"[welpsa]+(,[welpsa]+)*|all", raw["basin"]):
         raise ValueError(f"basin={raw['basin']!r} 非法，可用 w/e/l/s/p/all，逗号分隔")
     for key, allowed in (("source", SOURCES), ("basemap", BASEMAPS),
-                         ("area", areas.AREAS)):
+                         ("area", areas.AREAS), ("mirror", ("azure", "aws", "ecmwf"))):
         if raw[key] not in allowed:
             raise ValueError(f"{key}={raw[key]!r} 非法，可用：{list(allowed)}")
     # resol 的合法集合由加载后的数据源适配器决定，见 main()
@@ -380,43 +375,13 @@ def describe(args, adapter):
     }
 
 
-def _apply_stack_style(layers, stacked, mode):
-    """叠图语境下应用图层风格变体（LayerSpec.stack_style）。
-
-    只覆盖观感属性（颜色/透明度/线宽/旗长），不碰任何刻度——单图与叠图的
-    数值语义完全一致。
-    - auto：自由叠图（要素/图层数 > 1）且组合里含填色层时启用——填色层是
-      视觉冲突的唯一来源，纯线类组合不需要变体
-    - single：永不启用
-    - stack：强制启用（对比调试用）
-    """
-    if mode == "single" or not layers:
-        return layers
-    if mode == "auto":
-        has_fill = any(layer.kind in ("contourf", "pcolormesh") for layer in layers)
-        if not (stacked and has_fill):
-            return layers
-    out = []
-    for layer in layers:
-        variant = layer.stack_style
-        if variant is None:
-            out.append(layer)
-            continue
-        patch = {name: getattr(variant, name) for name in
-                 ("colors", "alpha", "linewidths", "barb_length")
-                 if getattr(variant, name, None) is not None}
-        out.append(replace(layer, **patch) if patch else layer)
-    return out
-
-
 def resolve_layers(args):
     """返回 (图层列表, 中文标题主体, 组合 ID)；产品、要素、自由组合都只是图层列表。
 
-    出图方式决定叠图语境：单个产品 / 单个要素永远原风格（配方是调好的）；
-    自由叠图（要素或图层数 > 1）按 palette-mode 决定是否应用风格变体。
+    风格只有一套：不管走预置产品还是自由叠图，图层观感（颜色/透明度/旗长）
+    都以 LayerSpec 注册的原风格为准，出图方式不改变观感。
     """
     if getattr(args, "elements", None):
-        stacked = len(element_names(args.elements)) > 1
         layers, title, combo = spec.resolve_elements(args.elements)
     elif args.layers:
         names = [n.strip() for n in args.layers.split(",") if n.strip()]
@@ -427,16 +392,13 @@ def resolve_layers(args):
         fixed = spec.single_colorbar(layers)
         title = "与".join(layer.label or layer.name for layer in fixed)
         combo = "-".join(names)
-        stacked = len(names) > 1
     else:
         product_name = args.product or "t2m"
         if product_name not in spec.PRODUCTS:
             raise ValueError(f"未知产品 {product_name}，可用产品：{sorted(spec.PRODUCTS)}")
         product = spec.PRODUCTS[product_name]
         layers = spec.validate_stack([spec.LAYERS[n] for n in product.layers])
-        title, combo, stacked = product.title, product_name, False
-    layers = _apply_stack_style(layers, stacked,
-                                getattr(args, "palette_mode", "auto"))
+        title, combo = product.title, product_name
     return layers, title, combo
 
 
@@ -468,7 +430,6 @@ def run_plot(args, adapter):
     bbox = areas.parse_bbox(getattr(args, "bbox", None))
     area = areas.from_bbox(bbox, base=args.area) if bbox else areas.AREAS[args.area]
     data_root = paths.data_dir(args.source)
-    out_root = paths.output_dir(args.source)
     standard_map = sm.load_standard_map(args.standard_map) if args.standard_map else None
     strict = args.strict_basemap or standard_map is not None
 
@@ -476,7 +437,8 @@ def run_plot(args, adapter):
     if args.offline and refresh:
         print("[warn] --offline 下忽略 --refresh，只用本地缓存")
         refresh = False
-    client = None if args.offline else adapter.make_client(args.resol)
+    mirror = getattr(args, "mirror", "azure")
+    client = None if args.offline else adapter.make_client(args.resol, mirror)
 
     field_names = spec.fields_for_layers(layers)
     missing = [n for n in field_names if n not in spec.FIELDS]
@@ -531,8 +493,7 @@ def run_plot(args, adapter):
             return {"mode": "tc", "status": status, "storms": ids, "png": None,
                     "source": args.source, "sourceLabel": adapter.display_name,
                     "product": product_name, "init": None, "step": args.step,
-                    "area": args.area, "areaTag": args.area,
-                    "paletteMode": getattr(args, "palette_mode", "auto")}
+                    "area": args.area, "areaTag": args.area}
         # 弱系统集合散布大、多个风暴同图会互相污染视野：一个风暴一张图，
         # 视野只由该风暴集合平均轨迹（预报共识路径）决定，外扩 5°；成员离群点
         # 不参与定视野，超出画布自动裁剪
@@ -558,7 +519,8 @@ def run_plot(args, adapter):
                               if isinstance(v, spec.TrackCollection) else v)
                           for k, v in data.items()}
             area_tag = storm.storm_id
-            out_png = out_root / paths.png_name(
+            out_png = paths.product_output_dir(
+                args.source, init_date, init_hour, product_name) / paths.png_name(
                 init_date, init_hour, args.step, product_name, area_tag, args.resol,
                 prefix=adapter.png_prefix)
             meta = dict(init_date=init_date, init_hour=init_hour, step=args.step,
@@ -594,13 +556,13 @@ def run_plot(args, adapter):
                 "source": args.source, "sourceLabel": adapter.display_name,
                 "product": product_name, "init": entries[0]["init"],
                 "step": args.step, "area": args.area,
-                "areaTag": entries[0]["areaTag"], "resol": args.resol,
-                "paletteMode": getattr(args, "palette_mode", "auto")}
+                "areaTag": entries[0]["areaTag"], "resol": args.resol}
 
     area_tag = areas.bbox_tag(bbox) if bbox else args.area
 
     init_date, init_hour = init
-    out_png = out_root / paths.png_name(
+    out_png = paths.product_output_dir(
+        args.source, init_date, init_hour, product_name) / paths.png_name(
         init_date, init_hour, args.step, product_name, area_tag, args.resol,
         prefix=adapter.png_prefix)
     meta = dict(init_date=init_date, init_hour=init_hour, step=args.step,
@@ -630,7 +592,6 @@ def run_plot(args, adapter):
         "title": title,
         "standardMap": standard_map.approval_number if standard_map else None,
         "strictBasemap": strict,
-        "paletteMode": getattr(args, "palette_mode", "auto"),
         "storms": storm_ids,
     }
 
@@ -674,11 +635,47 @@ def make_gifs(ok_entries, prefix, interval_ms):
     return gifs
 
 
+def _probe_init(args, adapter, steps):
+    """init 未指定时整批只探测一次：锁当天最新可用起报，之后全部 force_init。
+
+    批量/系列模式不再逐产品逐字段重复走时次回退链（那会把"批次未发布"
+    变成对每个产品各回退一遍，既慢又会静默下载到不同的起报时次）。
+    """
+    if args.init:
+        return args.init
+    data_root = paths.data_dir(args.source)
+    client = None if args.offline else adapter.make_client(
+        args.resol, getattr(args, "mirror", "azure"))
+    area = areas.AREAS[args.area]
+    fields = [f for f in spec.FIELDS.values()
+              if f.derive is None and f.data_format == "grib"]
+    for s in steps:
+        for field in fields:
+            field_step = s + field.step_delta
+            if field_step < 0:
+                continue
+            try:
+                _, init = adapter.load_field(
+                    field, field_step, args.resol, data_root, area,
+                    client=client, refresh=False, force_init=None)
+                print(f"==> 起报时次锁定 {init[0]:%Y-%m-%d} {init[1]:02d}UTC（整批共用）")
+                return init
+            except Exception:
+                continue
+    raise RuntimeError(
+        "当天（UTC）起报批次无可用数据，无法锁定起报时次；"
+        "取历史批次请显式 --init 指定，或等批次发布后重跑")
+
+
 def _plot_steps(args, adapter, steps):
-    """逐时效调用 run_plot，返回逐帧结果列表（系列模式与批量模式共用）。"""
+    """逐时效调用 run_plot，返回逐帧结果列表（系列模式与批量模式共用）。
+
+    init 只探测/锁定一次，整批所有产品、所有时效共用同一时次。
+    """
+    locked = _probe_init(args, adapter, steps)
     entries = []
     for s in steps:
-        item = SimpleNamespace(**{**vars(args), "step": s})
+        item = SimpleNamespace(**{**vars(args), "step": s, "init": locked})
         try:
             entries.append({"step": s, "status": "ok", **run_plot(item, adapter)})
         except Exception as e:  # 单时效失败只影响该帧，不中断整体

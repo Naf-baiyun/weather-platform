@@ -12,20 +12,62 @@ class EcmwfAdapter(SourceAdapter):
     png_prefix = "ifs"
     resols = ("0p1", "0p25")
     resol_labels = {"0p1": "0.1°", "0p25": "0.25°"}
-    default_resol = "0p1"
+    default_resol = "0p25"    # 0.1° 数据量 4 倍、发布晚 2 小时，显式传参时才用
 
-    def make_client(self, resol):
-        return source.make_client(resol)
+    def make_client(self, resol, mirror="azure"):
+        return source.make_client(resol, mirror)
 
     def load_field(self, field, step, resol, data_root, area,
                    client, refresh, force_init):
         if field.data_format == "bufr":     # 台风轨迹等非格点产品
             return track.load_tracks(field, data_root, client, refresh, force_init)
+        names = field.grib_names or (field.param,)
+        if not refresh:                     # bundle 命中即纯本地读取，不下单字段
+            path, init = source.find_bundle(
+                data_root, field.levtype, step, resol, force_init)
+            if path is not None:
+                try:
+                    da = source.crop(source.pick_var(path, names), area)
+                    return (field.to_display(da) if field.to_display else da), init
+                except KeyError:
+                    print(f"[info] bundle 未含 {field.param}，回退单字段下载")
         grib, init = source.resolve_data(
             client, data_root, field, step, resol,
             refresh=refresh, force_init=force_init)
-        da = source.crop(source.pick_var(grib, field.grib_names or (field.param,)), area)
+        da = source.crop(source.pick_var(grib, names), area)
         return (field.to_display(da) if field.to_display else da), init
+
+    def prefetch(self, fields, step, resol, data_root, client,
+                 refresh, force_init):
+        """按时效合并预取（fetch_data 并发预热用）：sfc / pl 各一个 bundle。
+
+        返回 (覆盖的字段列表, 失败的 levtype 集合)；失败层型的字段由调用方
+        回退逐字段下载。兼容旧单字段缓存与出图链路——load_field 永远
+        bundle 优先、单字段兜底。
+        """
+        groups = {}
+        for f in fields:
+            if f.data_format != "grib":
+                continue
+            g = groups.setdefault(
+                f.levtype, {"params": set(), "levels": set(), "fields": []})
+            g["params"].add(f.param)
+            g["fields"].append(f)
+            if f.levtype == "pl" and f.levelist is not None:
+                g["levels"].add(f.levelist)
+        covered, failed = [], set()
+        for levtype, g in groups.items():
+            try:
+                source.resolve_bundle(
+                    client, data_root, levtype, sorted(g["params"]),
+                    sorted(g["levels"]), step, resol,
+                    refresh=refresh, force_init=force_init)
+                covered.extend(g["fields"])
+            except Exception as e:
+                failed.add(levtype)
+                print(f"[warn] bundle {levtype} f{step:03d} 失败："
+                      f"{type(e).__name__}: {e}")
+        return covered, failed
 
     def describe_extra(self):
         return {

@@ -13,7 +13,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib import font_manager
+from matplotlib import font_manager, patheffects
 
 from . import spec
 from .basemap import add_basemap
@@ -125,8 +125,8 @@ def _screen_stride(ax, ux, uy, target_pt=14.0):
     """网格点在画布上的间距（pt）不足 target_pt 时，计算防压盖的最小步长。
 
     数量目标（barb_density）只对大区域有意义；小区域 + 高分辨率网格时
-    步长会掉到 1，风羽互相压盖。这里按「相邻格点的屏幕距离」兜底，
-    保证风羽中心间距不低于 target_pt（约 0.2 英寸）。
+    步长会掉到 1，矢量符号互相压盖。这里按「相邻格点的屏幕距离」兜底，
+    保证风羽/箭头中心间距不低于 target_pt（约 0.2 英寸）。
     """
     fig = ax.figure
     box = ax.get_position()
@@ -171,6 +171,87 @@ def _draw_barbs(ax, proj, layer, data, names):
         options["barb_increments"] = layer.barb_increments
     return ax.barbs(ux[::stride], uy[::stride],
                     u_values[window], v_values[window], **options)
+
+
+def _draw_quiver(ax, proj, layer, data, names):
+    """风矢箭头：u/v 双字段，抽稀规则与风羽一致，避免高分辨率网格糊成一片。"""
+    if len(names) != 2:
+        raise ValueError(f"风矢箭头图层 {layer.name} 需要且只需要 u/v 两个字段，实际 {names}")
+    u, v = data[names[0]], data[names[1]]
+    ux, uy, u_values = _grid(u, layer.name)
+    vx, vy, v_values = _grid(v, layer.name)
+    if (u_values.shape != v_values.shape or ux.shape != vx.shape or uy.shape != vy.shape
+            or not np.allclose(ux, vx) or not np.allclose(uy, vy)):
+        raise ValueError(f"风矢箭头图层 {layer.name} 的 u/v 网格不一致，禁止错位叠图")
+
+    if layer.stride:
+        stride = layer.stride          # 显式步长优先，尊重手工调参
+    else:
+        stride = max(1, round(max(ux.size, uy.size) / max(1, layer.barb_density)))
+        stride = max(stride, _screen_stride(ax, ux, uy))
+    window = (slice(None, None, stride), slice(None, None, stride))
+    print(f"[quiver] {layer.name}: {u_values[window].size} 个箭头（stride={stride}）")
+    options = dict(transform=proj, color=layer.colors or "#4a4a4a",
+                   width=layer.quiver_width, alpha=layer.alpha, zorder=layer.zorder)
+    if layer.quiver_scale is not None:
+        options["scale"] = layer.quiver_scale
+    return ax.quiver(ux[::stride], uy[::stride],
+                     u_values[window], v_values[window], **options)
+
+
+def _draw_extrema(ax, proj, layer, data, names):
+    """局部极值标注：阈值范围内的高/低压中心打 H/L，符号在上、数值在下。
+
+    邻域内最大/最小才算中心，配合阈值只标显著系统；按强度排序后用最小间隔
+    去重，既不漏掉次级中心，也不会密密麻麻。无白底，文字描边保证填色上可读。
+    """
+    x, y, v = _grid(data[names[0]], layer.name)
+    radius = layer.extrema_radius
+    if radius < 1:
+        raise ValueError(f"极值图层 {layer.name} 的 extrema_radius 必须 >= 1")
+
+    # 邻域极值：padding 后逐方向比较，中心等于窗口最大/最小即为候选中心
+    pad = np.pad(v, radius, mode="edge")
+    rows, cols = v.shape
+    is_high = np.ones((rows, cols), dtype=bool)
+    is_low = np.ones((rows, cols), dtype=bool)
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            if dy == 0 and dx == 0:
+                continue
+            neighbor = pad[radius + dy:radius + dy + rows,
+                           radius + dx:radius + dx + cols]
+            is_high &= v >= neighbor
+            is_low &= v <= neighbor
+
+    candidates = []
+    for kind, mask, threshold, want_max, color in (
+            ("H", is_high, layer.extrema_max, True, "#c0392b"),
+            ("L", is_low, layer.extrema_min, False, "#2166ac")):
+        ys, xs = np.where(mask & (v >= threshold if want_max else v <= threshold))
+        for iy, ix in zip(ys, xs):
+            candidates.append((float(v[iy, ix]), kind, int(iy), int(ix), color))
+    # 按强度排序：H 从高到低、L 从低到高（统一用绝对值距离阈值的远近）
+    candidates.sort(key=lambda c: (c[0] if c[1] == "H" else -c[0]), reverse=True)
+
+    placed = []
+    for value, kind, iy, ix, color in candidates:
+        if any(k == kind and abs(iy - py) < layer.extrema_min_sep
+               and abs(ix - px) < layer.extrema_min_sep
+               for _, k, py, px, _ in placed):
+            continue
+        placed.append((value, kind, iy, ix, color))
+        txt = ax.text(x[ix], y[iy], f"{kind}\n{value:.0f}",
+                      transform=proj, ha="center", va="center",
+                      fontsize=layer.extrema_fontsize, fontweight="bold",
+                      linespacing=1.0, color=color, zorder=layer.zorder)
+        txt.set_path_effects([
+            patheffects.withStroke(linewidth=2.5, foreground="white")])
+    for kind in ("H", "L"):
+        k_n = [p for p in placed if p[1] == kind]
+        vals = ",".join(f"{p[0]:.0f}" for p in k_n)
+        print(f"[extrema] {layer.name} {kind}: {len(k_n)} 个中心 [{vals}]")
+    return None
 
 
 def _track_xy(points, max_gap=6):
@@ -318,12 +399,25 @@ def _draw_layer(ax, proj, layer, data):
         return _draw_tc_track(ax, proj, layer, data[names[0]]), False
     if layer.kind == "barbs":
         return _draw_barbs(ax, proj, layer, data, names), False
+    if layer.kind == "quiver":
+        return _draw_quiver(ax, proj, layer, data, names), False
+    if layer.kind == "extrema":
+        return _draw_extrema(ax, proj, layer, data, names), False
     if len(names) != 1:
         raise ValueError(f"图层 {layer.name} 的类型 {layer.kind} 只支持单字段，实际 {names}")
 
     x, y, v = _grid(data[names[0]], layer.name)
     if layer.kind == "contourf":
         norm_kwargs = {"norm": layer.norm} if layer.norm is not None else {}
+        # 分类填色（BoundaryNorm）改用 pcolormesh：contourf 即使 linewidths=0，
+        # 相邻类别交界处仍会残留一条细描边；pcolormesh 逐格填色且 edgecolors=none，
+        # 才是真正的纯色块无边界。
+        if isinstance(layer.norm, matplotlib.colors.BoundaryNorm):
+            artist = ax.pcolormesh(x, y, v, cmap=layer.cmap, norm=layer.norm,
+                                   shading="auto", alpha=layer.alpha,
+                                   edgecolors="none", zorder=layer.zorder,
+                                   transform=proj)
+            return artist, True
         artist = ax.contourf(x, y, v, levels=layer.levels, cmap=layer.cmap,
                              extend=layer.extend, alpha=layer.alpha,
                              zorder=layer.zorder, transform=proj, **norm_kwargs)
@@ -376,7 +470,13 @@ def render(layers, data, area, meta, out_png, title, basemap="10m",
             cbar.set_label(layer.colorbar_label, fontsize=9)
             if layer.colorbar_ticks is not None:
                 cbar.set_ticks(layer.colorbar_ticks)
-                cbar.ax.tick_params(labelsize=7)
+                if len(layer.colorbar_ticks) > 30:
+                    # 超密集刻度（>30 个）才斜排，避免横向挤成一团
+                    cbar.ax.tick_params(axis="x", labelsize=6, labelrotation=60, pad=2)
+                else:
+                    cbar.ax.tick_params(labelsize=7)
+            if layer.colorbar_ticklabels is not None:
+                cbar.set_ticklabels([str(t) for t in layer.colorbar_ticklabels])
         if layer.kind == "contour" and layer.clabel:
             # 分段着色时数字自动跟随各自等值线颜色；clabel 的 colors 只接受单色
             line_color = layer.colors

@@ -10,6 +10,7 @@ register_common_layers(
     field_map={
         "cape_fill": "cape",
         "tp_fill": "tp24",
+        "tp_contour": "tp24",
         "tp_interval_fill": "tp6h",
     },
     text_map={

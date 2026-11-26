@@ -35,20 +35,6 @@ class FieldSpec:
 
 
 @dataclass(frozen=True)
-class StyleVariant:
-    """叠图语境下的观感风格覆盖（plot.resolve_layers 应用）。
-
-    白名单只含观感属性：换色 / 透明度 / 线宽 / 风羽长度。
-    刻度类字段（levels / norm / cmap / colorbar_ticks）刻意不在白名单里——
-    单图与叠图的数值语义必须完全一致。None 的字段沿用 LayerSpec 主风格。
-    """
-    colors: Any = None
-    alpha: Optional[float] = None
-    linewidths: Any = None
-    barb_length: Optional[float] = None
-
-
-@dataclass(frozen=True)
 class LayerSpec:
     """一个图层怎么画：颜色、色阶、线型、层级全在这里，业务分支为零。"""
     name: str
@@ -70,14 +56,23 @@ class LayerSpec:
     colorbar: bool = False           # 一张图只允许一个主色标
     colorbar_label: str = ""
     colorbar_ticks: Any = None       # 可选：自定义色标刻度数组
+    colorbar_ticklabels: Any = None  # 可选：与 colorbar_ticks 等长的文字标签（分类色标用）
     fields: tuple = ()               # 多字段图层（如风场 u/v）优先于 field
     label: str = ""
-    # 风羽（kind="barbs"）专用
+    # 风羽/风矢箭头（kind="barbs" / "quiver"）专用，共用 stride 与抽稀密度
     stride: int = 0                  # 抽稀步长，0=自动
-    barb_density: int = 45           # 自动抽稀时每个方向的目标个数（0.25° 约 1200 个风羽）
+    barb_density: int = 45           # 自动抽稀时每个方向的目标个数（0.25° 约 1200 个矢量）
     barb_length: float = 4.0
     barb_increments: Optional[dict] = None   # m/s 量级；None 用 matplotlib 默认（节）
-    stack_style: Optional[StyleVariant] = None  # 叠图观感变体；None = 永远原风格
+    # 风矢箭头（kind="quiver"）专用
+    quiver_scale: Optional[float] = None     # None=matplotlib 自适应；数值越小箭头越长
+    quiver_width: float = 0.0035             # 箭杆宽度（英寸）
+    # 极值标注（kind="extrema"）专用：阈值内局部极值打 H/L，符号在上数值在下
+    extrema_radius: int = 8                  # 邻域半径（格点），判定局部中心的窗口
+    extrema_min: float = 998.0               # 极小值阈值：低于此值才标 L
+    extrema_max: float = 1020.0              # 极大值阈值：高于此值才标 H
+    extrema_min_sep: int = 20                # 同类中心最小间隔（格点），避免密密麻麻
+    extrema_fontsize: float = 9.0
 
 
 @dataclass(frozen=True)

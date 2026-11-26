@@ -37,12 +37,10 @@ MIN_BUFR_BYTES = 256          # 小于该值的残片视为无效
 
 
 def _candidate_inits(now_utc):
-    """按发布窗口枚举候选起报时次：最新的在前，最多回退 3 天。"""
+    """按发布窗口枚举候选起报时次：最新的在前，只回退当天（UTC 日期）批次。"""
     out = []
-    for days in range(4):
-        day = now_utc.date() - dt.timedelta(days=days)
-        for hour in (12, 0, 18, 6):
-            out.append((day, hour))
+    for hour in (12, 0, 18, 6):
+        out.append((now_utc.date(), hour))
     return out
 
 
@@ -55,12 +53,12 @@ def fetch_tc_bufr(data_root, stream="enfo", force_init=None, refresh=False,
     """
     if stream not in STREAMS:
         raise ValueError(f"stream 只支持 {STREAMS}，收到 {stream!r}")
-    cache_dir = Path(data_root)
-    cache_dir.mkdir(parents=True, exist_ok=True)
     candidates = _candidate_inits(dt.datetime.now(dt.timezone.utc))
     if force_init is not None:
         candidates = [c for c in candidates if c == force_init]
     for day, hour in candidates:
+        cache_dir = Path(data_root) / f"{day:%Y%m%d}" / f"{hour:02d}z"
+        cache_dir.mkdir(parents=True, exist_ok=True)
         path = cache_dir / f"tc_{day:%Y%m%d}_{hour:02d}_{stream}_tf.bufr"
         if path.exists() and path.stat().st_size > MIN_BUFR_BYTES and not refresh:
             return path, (day, hour)

@@ -7,29 +7,33 @@ import datetime as dt
 import re
 from pathlib import Path
 
-from core.grib import crop, pick_var  # noqa: F401  保留 source.* 调用名，实现移至公共层
+from core.grib import crop, valid_grib, pick_var  # noqa: F401  保留 source.* 调用名，实现移至公共层
 
-MIN_GRIB_BYTES = 1024        # 小于该体积的下载结果视为损坏（step=0 的空累积场除外）
 MAX_RETRIES = 3
 RETRY_AFTER = 5
-INIT_DAYS_BACK = 3
 INIT_HOURS = (18, 12, 6, 0)
 
 
-def make_client(resol):
-    """默认 maximum_retries=500 / retry_after=120 会在网络差时静默挂死。"""
+def make_client(resol, mirror="azure"):
+    """按镜像构造客户端；默认 azure（官方复制源，实测国内线路最快最稳）。
+
+    主站直连当前网络环境 TLS 握手被 reset（10054），azure/aws 是 ECMWF 官方
+    公布的完整复制源，数据与主站字节级一致。默认 maximum_retries=500 /
+    retry_after=120 会在网络差时静默挂死，必须显式收紧。
+    """
     from ecmwf.opendata import Client
-    return Client(source="ecmwf", resol=resol,
+    return Client(source=mirror, resol=resol,
                   maximum_retries=MAX_RETRIES, retry_after=RETRY_AFTER)
 
 
-def latest_inits(days_back=INIT_DAYS_BACK):
-    """IFS oper 一天 4 次起报（00/06/12/18 UTC），按新到旧回退 3 天。"""
-    now = dt.datetime.now(dt.timezone.utc)
-    for d in range(0, days_back + 1):
-        date = (now - dt.timedelta(days=d)).date()
-        for hour in INIT_HOURS:
-            yield date, hour
+def latest_inits():
+    """IFS oper 一天 4 次起报（00/06/12/18 UTC），按新到旧回退。
+
+    只在**当天（UTC 日期）**的起报批次内回退：当天没出就直接失败，
+    绝不静默下载跨天旧数据——取历史批次请显式 --init 指定。
+    """
+    for hour in INIT_HOURS:
+        yield dt.datetime.now(dt.timezone.utc).date(), hour
 
 
 def request_of(field, step):
@@ -40,22 +44,35 @@ def request_of(field, step):
 
 
 def cached_files(data_dir, prefix, step, resol):
-    """按起报时次倒序返回有效缓存（忽略 0 字节等损坏文件）。"""
+    """按起报时次倒序返回有效缓存（GRIB 魔数判定残片，体积不作依据）。
+
+    同时兼容两代目录：新的 `{日期}/{时次}z/` 分层结构与旧版平铺目录，
+    旧缓存命中则继续用，不会因为目录升级而重复下载。
+    """
     pattern = re.compile(
         rf"^{re.escape(prefix)}_(\d{{8}})(\d{{2}})_f{step:03d}_{re.escape(resol)}\.grib$")
     found = []
-    for path in Path(data_dir).glob(f"{prefix}_*_f{step:03d}_{resol}.grib"):
-        m = pattern.match(path.name)
-        if m and path.stat().st_size > MIN_GRIB_BYTES:
-            date = dt.date(int(m.group(1)[:4]), int(m.group(1)[4:6]), int(m.group(1)[6:]))
-            found.append((date, int(m.group(2)), path))
+    templates = (f"*/*/{prefix}_*_f{step:03d}_{resol}.grib",      # 新：按日期分层
+                 f"{prefix}_*_f{step:03d}_{resol}.grib")          # 旧：平铺
+    seen = set()
+    for template in templates:
+        for path in Path(data_dir).glob(template):
+            if path in seen:
+                continue
+            seen.add(path)
+            m = pattern.match(path.name)
+            if m and valid_grib(path):
+                date = dt.date(int(m.group(1)[:4]), int(m.group(1)[4:6]), int(m.group(1)[6:]))
+                found.append((date, int(m.group(2)), path))
     return sorted(found, reverse=True)
 
 
 def grib_path(data_dir, prefix, init, step, resol):
-    """缓存文件名的唯一拼装点：日期 + 起报小时 + 时效 + 分辨率。"""
+    """缓存文件位置：{数据源}/{日期}/{时次}z/，与出图目录同构。"""
     date, hour = init
-    return Path(data_dir) / f"{prefix}_{date:%Y%m%d}{hour:02d}_f{step:03d}_{resol}.grib"
+    path = Path(data_dir) / f"{date:%Y%m%d}" / f"{hour:02d}z"
+    path.mkdir(parents=True, exist_ok=True)
+    return path / f"{prefix}_{date:%Y%m%d}{hour:02d}_f{step:03d}_{resol}.grib"
 
 
 def resolve_data(client, data_dir, field, step, resol,
@@ -84,7 +101,7 @@ def resolve_data(client, data_dir, field, step, resol,
         date, hour = init
         target = grib_path(data_dir, prefix, init, step, resol)
         req = dict(request_of(field, step), date=date.isoformat(), time=f"{hour:02d}")
-        had_cache = target.exists() and target.stat().st_size > MIN_GRIB_BYTES
+        had_cache = valid_grib(target)
         try:
             client.retrieve(req, target)
         except Exception as e:
@@ -95,11 +112,83 @@ def resolve_data(client, data_dir, field, step, resol,
             detail = str(e).strip().replace("\n", " ")[:160]
             print(f"[skip] 起报 {date} {hour:02d}UTC 不可用：{type(e).__name__}: {detail}")
             continue
-        if target.stat().st_size < MIN_GRIB_BYTES:
+        if not valid_grib(target):
             target.unlink(missing_ok=True)
             print(f"[skip] 起报 {date} {hour:02d}UTC 下载为空，已丢弃")
             continue
         print(f"[ok] 下载 {target.name}（起报 {date} {hour:02d}UTC）")
         return target, init
-    raise RuntimeError(f"近 {INIT_DAYS_BACK} 天无可用 ECMWF 开放数据，且无可用缓存："
-                       f"{prefix} f{step} {resol}")
+    raise RuntimeError(f"当天（UTC）起报批次无可用 ECMWF 数据，且无可用缓存："
+                       f"{prefix} f{step} {resol}（取历史批次请显式 --init 指定）")
+
+
+# ---------------------------------------------------------------- 按时效合并 bundle（预热提速专用）
+def bundle_path(data_dir, levtype, init, step, resol):
+    """bundle 缓存位置：{数据源}/{日期}/{时次}z/bundle_{levtype}_…。"""
+    date, hour = init
+    path = Path(data_dir) / f"{date:%Y%m%d}" / f"{hour:02d}z"
+    path.mkdir(parents=True, exist_ok=True)
+    return path / f"bundle_{levtype}_{date:%Y%m%d}{hour:02d}_f{step:03d}_{resol}.grib"
+
+
+def find_bundle(data_dir, levtype, step, resol, force_init=None):
+    """倒序查找 bundle 缓存；bundle 无旧代平铺文件，只查分层目录。"""
+    prefix = f"bundle_{levtype}"
+    pattern = re.compile(
+        rf"^{re.escape(prefix)}_(\d{{8}})(\d{{2}})_f{step:03d}_{re.escape(resol)}\.grib$")
+    found = []
+    for path in Path(data_dir).glob(f"*/*/{prefix}_*_f{step:03d}_{resol}.grib"):
+        m = pattern.match(path.name)
+        if m and valid_grib(path):
+            date = dt.date(int(m.group(1)[:4]), int(m.group(1)[4:6]), int(m.group(1)[6:]))
+            found.append((date, int(m.group(2)), path))
+    found.sort(reverse=True)
+    today = dt.datetime.now(dt.timezone.utc).date()
+    for date, hour, path in found:
+        if force_init and (date, hour) != force_init:
+            continue
+        if force_init or date >= today:
+            return path, (date, hour)
+    return None, None
+
+
+def resolve_bundle(client, data_dir, levtype, params, levelists, step, resol,
+                   refresh=False, force_init=None):
+    """按时效合并下载：一次请求取该步同层型的全部参数（多 param MARS 请求）。
+
+    返回 (bundle 文件, init)。失败抛异常，由调用方决定是否回退逐字段下载。
+    """
+    if not refresh:
+        path, init = find_bundle(data_dir, levtype, step, resol, force_init)
+        if path is not None:
+            print(f"[cache] {path.name}")
+            return path, init
+    if client is None:
+        raise RuntimeError(f"离线模式无可用缓存：bundle_{levtype} f{step} {resol}")
+    inits = [force_init] if force_init else latest_inits()
+    last_error = None
+    for init in inits:
+        date, hour = init
+        target = bundle_path(data_dir, levtype, init, step, resol)
+        req = dict(type="fc", levtype=levtype,
+                   param="/".join(params), step=step)
+        if levtype == "pl" and levelists:
+            req["levelist"] = "/".join(str(l) for l in levelists)
+        had_cache = valid_grib(target)
+        try:
+            client.retrieve(req, target)
+        except Exception as e:
+            if not had_cache:
+                target.unlink(missing_ok=True)
+            detail = str(e).strip().replace("\n", " ")[:160]
+            last_error = e
+            print(f"[skip] bundle {levtype} f{step}（{date} {hour:02d}UTC）：{detail}")
+            continue
+        if not valid_grib(target):
+            target.unlink(missing_ok=True)
+            print(f"[skip] bundle {levtype} f{step} 下载为空，已丢弃")
+            last_error = RuntimeError("bundle 下载为空")
+            continue
+        print(f"[ok] 下载 {target.name}（{len(params)} 参数合并）")
+        return target, init
+    raise last_error or RuntimeError(f"bundle {levtype} f{step} {resol} 下载失败")
