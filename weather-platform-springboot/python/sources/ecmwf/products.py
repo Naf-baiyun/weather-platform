@@ -7,8 +7,10 @@ from . import fields
 # ---------------------------------------------------------------- 地面要素
 register_product(ProductSpec(name="t2m", title="2米温度", layers=C["t2m"]))
 
+# 10 米风场 = 风速填色 + 风羽 + 海平面气压等压线
 register_product(ProductSpec(
-    name="wind10", title="10米风场", layers=C["wind10"]))
+    name="wind10", title="10米风场与海平面气压",
+    layers=C["wind10"] + ("msl_contour",)))
 
 register_product(ProductSpec(
     name="sp", title="海平面气压与 500 hPa 高度场",
@@ -34,16 +36,13 @@ register_product(ProductSpec(
 
 # ---------------------------------------------------------------- 高空
 # 各气压层综合图：该层高度场（气压场）+ 累积降水 + 该层风场
-# 另有只含高度场（气压）+ 风旗的版本，去掉降水填色，给不需要降水的场景用
 for _level in fields.PL_LEVELS:
+    if _level == 200:
+        continue  # 200 hPa 只用 jet200（风速填色+高度线+风矢箭头），不出综合风场图
     register_product(ProductSpec(
         name=f"wind{_level}",
         title=f"{_level} hPa 风场、降水与高度场",
         layers=(f"gh{_level}_contour", "tp_fill", f"uv{_level}_barbs")))
-    register_product(ProductSpec(
-        name=f"wind{_level}_analysis",
-        title=f"{_level} hPa 高度场与风场",
-        layers=(f"gh{_level}_contour", f"uv{_level}_barbs")))
 
 # 水汽通量：925 / 850 / 700 hPa，低层水汽输送与暴雨分析标准层次
 for _level in (925, 850, 700):

@@ -48,9 +48,9 @@ GH_WIDTHS = ([1.0] * len(GH_LOW) + [2.6] + [1.5] * len(GH_HIGH))
 # 单位必须是 dagpm（字段 to_dagpm 已把 GRIB 位势除以 10），旧值误用了 gpm 量级
 # （925/850/700 大了 10 倍），导致等值线区间完全超出数据、图上一条线都没有。
 GH_PLANE_LEVELS = {
-    925: np.arange(8, 105, 8, dtype=float),      # 实测约 9~96 dagpm
-    850: np.arange(72, 177, 8, dtype=float),     # 实测约 77~165 dagpm
-    700: np.arange(216, 337, 8, dtype=float),    # 实测约 225~325 dagpm
+    925: np.arange(8, 105, 4, dtype=float),      # 实测约 9~96 dagpm
+    850: np.arange(72, 177, 4, dtype=float),     # 实测约 77~165 dagpm
+    700: np.arange(216, 337, 4, dtype=float),    # 实测约 225~325 dagpm
     200: np.arange(1080, 1261, 8, dtype=float),  # 实测约 1075~1258 dagpm
 }
 
@@ -64,11 +64,11 @@ GH200_WIDTHS = tuple(
     2.6 if v >= SAH_RED_LINE else 1.3
     for v in GH_PLANE_LEVELS[200])
 
-# 10 米风速填色：0~40 m/s，每 4 m/s 一档
-WIND10_LEVELS = np.arange(0, 41, 4, dtype=float)
-WIND10_TICKS = np.arange(0, 41, 4, dtype=float)
+# 10 米风速填色：0~40 m/s，每 2 m/s 一档（与阵风同档距，风场结构显出来）
+WIND10_LEVELS = np.arange(0, 41, 2, dtype=float)
+WIND10_TICKS = np.arange(0, 41, 2, dtype=float)
 
-# 阵风填色：单独细化到每 2 m/s 一档、色标每 2 m/s 标数（风速产品仍用每 4）
+# 阵风填色：单独细化到每 2 m/s 一档、色标每 2 m/s 标数
 GUST_LEVELS = np.arange(0, 41, 2, dtype=float)
 GUST_TICKS = np.arange(0, 41, 2, dtype=float)
 
@@ -108,19 +108,19 @@ def _discrete(name, levels, colors, over=None):
 
 
 def _isotherm_layers(prefix, field, label_prefix):
-    """温度类要素的三级等值线：次要（4°C 白）/关键（5/10/20/30 淡灰）/0°C 分界。
+    """温度类要素的三级等值线：次要（每 2°C 白）/关键（5/10/20/30 淡灰）/0°C 分界。
 
     2 米温度与 850 hPa 温度共用同一套画法，保证跨产品、跨模式读图一致。
     """
     reserved = {0.0, 5.0, 10.0, 20.0, 30.0}
     minor = np.array(
-        [t for t in np.arange(T2M_VMIN, T2M_VMAX + 4, 4) if t not in reserved],
+        [t for t in np.arange(T2M_VMIN, T2M_VMAX + 2, 2) if t not in reserved],
         dtype=float)
     return {
         f"{prefix}_isotherm_minor": LayerSpec(
             name=f"{prefix}_isotherm_minor", field=field, kind="contour",
             levels=minor, colors="white", linewidths=0.3, alpha=0.5, zorder=3,
-            label=f"{label_prefix}次要等温线（每 4°C，白色）"),
+            label=f"{label_prefix}次要等温线（每 2°C，白色）"),
         f"{prefix}_isotherm_major": LayerSpec(
             name=f"{prefix}_isotherm_major", field=field, kind="contour",
             levels=np.array([5, 10, 20, 30], dtype=float), colors="#8f8f8f",
@@ -129,14 +129,16 @@ def _isotherm_layers(prefix, field, label_prefix):
             label=f"{label_prefix}关键等温线（5/10/20/30°C，淡灰）"),
         f"{prefix}_zero": LayerSpec(
             name=f"{prefix}_zero", field=field, kind="contour",
-            levels=np.array([0.0]), colors="#7b2b9e", linewidths=0.9,
+            levels=np.array([0.0]), colors="#a855f7", linewidths=1.2,
             smooth=3, zorder=5, clabel=False,
-            label=f"{label_prefix}0°C 等温线（紫色标识，仅此一条线，不标数字）"),
+            label=f"{label_prefix}0°C 等温线（亮紫标识，仅此一条线，不标数字）"),
     }
 
 
 def _build_templates():
     """每次调用都新建 Colormap，两个源的注册表互不共享可变对象。"""
+    # 温度填色：连续渐变色标（0.25° 格点上条带式离散色板会产生马赛克噪声，
+    # 已验证否决——1°C 分界在平缓区绕格点摆动，交替明暗叠加成棋盘格）
     t2m_cmap = temperature_cmap()
     t2m_norm = Normalize(vmin=T2M_VMIN, vmax=T2M_VMAX)
     templates = {
@@ -214,6 +216,13 @@ def _build_templates():
             colorbar_label="时段降水量（mm）",
             colorbar_ticks=INTERVAL_LEVELS,
             label="时段降水量填色（中央气象台短时分级）"),
+        # 时段降水等值线：与时段填色叠加，档位用短时分级值（中央气象台分级）
+        "tp_interval_contour": LayerSpec(
+            name="tp_interval_contour", field="tp_interval", kind="contour",
+            levels=np.array([0.1, 2, 4, 8, 15, 30], dtype=float),
+            colors="#3a3a3a", linewidths=0.7, alpha=0.9, smooth=0,
+            zorder=3, clabel=True, clabel_fmt="%g", fontsize=6,
+            label="时段降水量等值线（mm，标数值）"),
         # 10 米风速填色 + 风羽：颜色即风速，读图不再依赖数旗子
         "wspd10_fill": LayerSpec(
             name="wspd10_fill", field="wspd10", kind="contourf",
@@ -268,7 +277,8 @@ def _build_templates():
             label = "200 hPa 位势高度线（每 8 dagpm，深灰；≥1256 dagpm 南亚高压红色加粗）"
         else:
             colors, widths = "#5a5a5a", 1.0
-            label = f"{level} hPa 位势高度线（每 8 dagpm，深灰）"
+            step = int(levels[1] - levels[0])
+            label = f"{level} hPa 位势高度线（每 {step} dagpm，深灰）"
         templates[f"gh{level}_contour"] = LayerSpec(
             name=f"gh{level}_contour", field=f"gh{level}", kind="contour",
             levels=levels, colors=colors, linewidths=widths, alpha=1.0,
@@ -376,7 +386,8 @@ COMMON_LAYER_NAMES = frozenset((
     "cape_fill", "msl_contour", "msl_fill", "msl_gray_contour", "msl_extrema",
     "gh500_contour", "sp_isobar",
     *(f"gh{level}_contour" for level in GH_PLANE_LEVELS),
-    "tp_fill", "tp_contour", "tp_interval_fill", "wspd10_fill", "uv10_barbs",
+    "tp_fill", "tp_contour", "tp_interval_fill", "tp_interval_contour",
+    "wspd10_fill", "uv10_barbs",
     "dt850_fill", "dt850_contour",
     *(f"qflux{level}_fill" for level in PL_LEVELS),
     *(f"quv{level}_barbs" for level in PL_LEVELS),
@@ -385,17 +396,18 @@ COMMON_LAYER_NAMES = frozenset((
     *(f"r{level}_fill" for level in PL_LEVELS),
     *(f"q{level}_contour" for level in PL_LEVELS)))
 
-# 2 米温度四级图层组合：填色 + 三级等温线，多个产品引用
-T2M_LAYERS = ("t2m_fill", "t2m_isotherm_minor",
-              "t2m_isotherm_major", "t2m_zero")
+# 2 米温度图层组合：填色 + 关键等温线 + 0°C 分界。
+# 次要白线（每 2°C）叠在渐变面上产生碎感，参照 TropicalTidbits 纯填色观感
+# 移出默认配方；图层仍注册，需要时 --layers t2m_fill,t2m_isotherm_minor 叠回。
+T2M_LAYERS = ("t2m_fill", "t2m_isotherm_major", "t2m_zero")
 
 # 同类型产品的图层组合也只定义一次：两源配方引用同一份，不各自抄一遍顺序。
 COMMON_PRODUCT_LAYERS = {
     "t2m": T2M_LAYERS,
     "wind10": ("wspd10_fill", "uv10_barbs"),
     "cape": ("cape_fill",),
-    "rain_accum": ("tp_fill",),
-    "rain_interval": ("tp_interval_fill",),
+    "rain_accum": ("tp_fill", "tp_contour"),
+    "rain_interval": ("tp_interval_fill", "tp_interval_contour"),
     "dt850": ("dt850_fill", "dt850_contour"),
 }
 

@@ -54,7 +54,10 @@ def build_title(product_title, meta, area_name):
             f"格点：{meta.get('resol_label', meta['resol'])}")
 
 
-DEFAULT_FIGSIZE = (15.0, 14.4)      # 正方形基础上再拉宽，输出略宽的横版图
+# 画布缩小一档：中国区 0.25° 数据 281 列格点，15 英寸宽是约 8px/格点，
+# 插值距离过长填色面显软；12 英寸约 6.4px/格点，观感更紧实（对齐 TT 的
+# 4~5px/格点量级）。需要更大输出时用 --figwidth 显式传参。
+DEFAULT_FIGSIZE = (12.0, 11.5)
 DEFAULT_MAP_ASPECT = 1.45           # 地图框目标「宽/高」；1.75 为 PlateCarree 严格等比例
 
 
@@ -88,16 +91,18 @@ def _effective_smooth(size, x, y):
 
     smooth 定义在 0.25° 基准上（3 = 约 0.75° 物理窗口）；同一要素换 0.1°
     数据时窗口自动放大，否则 3 个点只平滑 0.2°，等压线会出现碎折痕。
+    数据格距不小于基准（0.25° 级粗网格）时窗口压到 2 点轻平滑：粗网格
+    数据本身已经平滑过一次，再叠 0.75° 箱式平均会把等值线抹得更糊。
     """
     if x.size < 2 or y.size < 2:
         return size
     dx = float(abs(x[1] - x[0]))
     dy = float(abs(y[1] - y[0]))
     spacing = max(min(dx, dy), 1e-6)
-    window = max(size, int(round(size * SMOOTH_REF_SPACING / spacing)))
-    if window % 2 == 0:
-        window += 1
-    return min(window, 15)     # 上限防大窗口拖慢出图
+    window = int(round(size * SMOOTH_REF_SPACING / spacing))
+    if spacing >= SMOOTH_REF_SPACING:
+        window = min(window, 2)     # 粗网格轻平滑（如 GFS 0.25°：3 点 → 2 点）
+    return max(1, min(window, 15))  # 上限防大窗口拖慢出图
 
 
 def _smooth(values, size):

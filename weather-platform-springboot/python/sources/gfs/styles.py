@@ -12,6 +12,7 @@ register_common_layers(
         "tp_fill": "tp24",
         "tp_contour": "tp24",
         "tp_interval_fill": "tp6h",
+        "tp_interval_contour": "tp6h",
     },
     text_map={
         "cape_fill": {"colorbar_label": "CAPE（J/kg）",
