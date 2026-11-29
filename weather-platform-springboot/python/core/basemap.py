@@ -14,7 +14,6 @@ from . import standard_map as sm
 
 RESOLUTION_FALLBACK = ("50m", "110m")
 PROVINCE_COLOR = "0.15"
-SHENZHEN_MARKER = (114.06, 22.54, "深圳")
 
 
 def pick_resolution(category, name, preferred):
@@ -59,20 +58,6 @@ def _add_city_boundaries(ax, code):
     add_city_boundaries(ax, code)
 
 
-def _add_marker(ax, area):
-    """深圳星标只在绘图范围内才画，避免自定义 bbox 下出现图外标注。"""
-    lon, lat, name = SHENZHEN_MARKER
-    if area is not None:
-        lon0, lon1 = area["lon"]
-        lat0, lat1 = area["lat"]
-        if not (lon0 <= lon <= lon1 and lat0 <= lat <= lat1):
-            return
-    ax.plot(lon, lat, marker="*", color="black", markersize=9,
-            transform=ccrs.PlateCarree(), zorder=9)
-    ax.text(lon + 0.34, lat - 0.34, name, fontsize=8,
-            transform=ccrs.PlateCarree(), zorder=9)
-
-
 def add_basemap(ax, preferred="10m", provinces=True, area=None, cities=True,
                 standard_map=None, strict=False):
     """绘制底图边界 + 经纬网 + 业务标注。
@@ -96,7 +81,7 @@ def add_basemap(ax, preferred="10m", provinces=True, area=None, cities=True,
             feature = cfeature.NaturalEarthFeature(
                 "cultural", "admin_0_boundary_lines_land", border_res,
                 facecolor="none", edgecolor="black")
-            artist = ax.add_feature(feature, linewidth=0.5, linestyle=":")
+            artist = ax.add_feature(feature, linewidth=0.8, linestyle="-")
             artist.set_zorder(6)
 
         _attempt("海岸线", coast, strict)
@@ -110,4 +95,3 @@ def add_basemap(ax, preferred="10m", provinces=True, area=None, cities=True,
                       y_inline=False, linestyle="--", alpha=0.4)
     gl.top_labels = False
     gl.right_labels = False
-    _add_marker(ax, area)

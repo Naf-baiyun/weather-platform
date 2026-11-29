@@ -22,7 +22,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import core.bootstrap  # noqa: F401  必须最先导入：注入 eccodes DLL 路径
-from core import areas, paths, spec
+from core import areas, paths, settings, spec
 from core import standard_map as sm
 from core.render import DEFAULT_FIGSIZE, DEFAULT_MAP_ASPECT, build_title, render
 from sources import registry
@@ -35,14 +35,17 @@ REQUEST_FIELDS = frozenset({
     "elements", "product", "layers", "products", "all_products", "step", "steps",
     "step_range", "gif", "gif_interval", "init",
     "bbox", "area", "resol", "source", "basemap", "dpi", "provinces", "cities",
-    "basin", "mirror",
-    "title", "offline", "refresh", "fig_width", "fig_height", "equal_aspect",
+    "basin", "mirror", "custom_config",
+    "title", "offline", "refresh", "no_cache", "fig_width", "fig_height", "equal_aspect",
     "map_aspect", "standard_map", "strict_basemap",
 })
 
 
 def build_parser():
     parser = argparse.ArgumentParser(description="ECMWF 数值预报绘图")
+    area_default = settings.runtime("area", "china")
+    if area_default not in areas.AREAS:
+        area_default = "china"
     parser.add_argument("--source", choices=SOURCES, default="ecmwf", help="数据源")
     parser.add_argument("--product", help="预定义产品，见 --list-products")
     parser.add_argument("--layers", help="自由叠图：逗号分隔的图层名")
@@ -57,26 +60,30 @@ def build_parser():
     parser.add_argument("--all-products", action="store_true",
                         help="批量出图：把所有已注册产品各画一遍")
     parser.add_argument("--products", help="批量出图：逗号分隔的产品名（--all-products 的子集）")
-    parser.add_argument("--step", type=int, default=24, help="预报时效（小时）")
+    parser.add_argument("--step", type=int, default=int(settings.runtime("step", 24)),
+                        help="预报时效（小时）")
     parser.add_argument("--steps", help="多时效批量：逗号分隔小时，如 0,6,12,24；与 --step 互斥")
     parser.add_argument("--step-range", nargs=3, type=int, default=None,
                         metavar=("START", "END", "INTERVAL"),
                         help="多时效批量：起止时效与间隔小时，如 --step-range 0 72 3")
     parser.add_argument("--gif", action="store_true",
                         help="把多时效 PNG 帧拼成循环 GIF 动画（需至少 2 个可用时效）")
-    parser.add_argument("--gif-interval", type=int, default=600,
-                        help="GIF 每帧停留毫秒（默认 600）")
+    parser.add_argument("--gif-interval", type=int,
+                        default=int(settings.runtime("gifInterval", 600)),
+                        help="GIF 每帧停留毫秒")
     parser.add_argument("--init", help="指定起报时次 YYYYMMDDHH，强制所有字段同一时次")
-    parser.add_argument("--area", choices=areas.AREAS.keys(), default="china")
+    parser.add_argument("--area", choices=areas.AREAS.keys(), default=area_default)
     parser.add_argument("--resol", default=None,
                         help="格点分辨率，留空用该数据源默认值（见 --describe 的 resols）")
-    parser.add_argument("--basemap", choices=BASEMAPS, default="10m")
-    parser.add_argument("--mirror", choices=("azure", "aws", "ecmwf"), default="azure",
+    parser.add_argument("--basemap", choices=BASEMAPS,
+                        default=settings.runtime("basemap", "10m"))
+    parser.add_argument("--mirror", choices=("azure", "aws", "ecmwf"),
+                        default=settings.runtime("mirror", "azure"),
                         help="EC 数据镜像（GFS 忽略）：azure=微软云官方复制源，实测国内最快最稳")
     parser.add_argument("--standard-map", help="标准地图清单 JSON 路径（带审图号的边界数据）")
     parser.add_argument("--strict-basemap", action="store_true",
                         help="底图加载失败即报错退出，不允许残缺底图出图")
-    parser.add_argument("--dpi", type=int, default=150)
+    parser.add_argument("--dpi", type=int, default=int(settings.runtime("dpi", 150)))
     parser.add_argument("--figwidth", "--fig-width", dest="fig_width", type=float,
                         default=None, help="画布宽度（英寸，默认 15）")
     parser.add_argument("--figheight", "--fig-height", dest="fig_height", type=float,
@@ -84,13 +91,17 @@ def build_parser():
     parser.add_argument("--equal-aspect", action="store_true",
                         help="恢复严格等比例地图（默认按 map-aspect 展开）")
     parser.add_argument("--map-aspect", type=float, default=None,
-                        help="地图框宽高比（默认 1.45，越大国界越宽；1.75 为严格等比例）")
+                        help="地图框宽高比（缺省按区域经纬跨度自动推导，中国区=1.75；"
+                             "1.75 为严格等比例）")
     parser.add_argument("--no-provinces", action="store_true", help="不叠加省界")
     parser.add_argument("--no-cities", action="store_true",
                         help="不叠加区域配置的市级边界与市名（如广东省）")
     parser.add_argument("--offline", action="store_true", help="只用本地缓存，不联网")
     parser.add_argument("--refresh", action="store_true", help="在线模式强制重新拉数")
-    parser.add_argument("--basin", default="w",
+    parser.add_argument("--no-cache", action="store_true",
+                        help="完全跳过缓存读取（含起报时次探测），强制联网重新下载并覆盖缓存；"
+                             "与 --offline 互斥")
+    parser.add_argument("--basin", default=settings.runtime("basin", "w"),
                         help="台风轨迹洋区过滤（仅 tc_track 用）：w/e/l/s/p，"
                              "逗号分隔多选，all=不过滤；默认 w 西北太平洋")
     return parser
@@ -177,14 +188,16 @@ def expand_steps(step=None, steps=None, step_range=None):
     if step_range:
         rng = step_range
         return list(range(rng["start"], rng["end"] + 1, rng["interval"]))
-    return [step if step is not None else 24]
+    return [step if step is not None else settings.runtime("step", 24)]
 
 
 def build_request(argv=None):
     """CLI 参数打底，JSON 请求覆盖；返回统一的 SimpleNamespace 供主流程使用。"""
     raw = vars(build_parser().parse_args(argv)).copy()
     payload = load_request(raw_to_args(raw))
-    for key in ("offline", "refresh", "equal_aspect", "strict_basemap",
+    settings.apply_request_overrides(payload.get("custom_config"))
+    raw.update(settings.runtime_overrides())
+    for key in ("offline", "refresh", "no_cache", "equal_aspect", "strict_basemap",
                 "all_products", "gif"):
         if key in payload:
             payload[key] = _as_bool(payload[key], key)
@@ -241,6 +254,8 @@ def build_request(argv=None):
             except (TypeError, ValueError) as e:
                 raise ValueError(f"请求字段 {key} 必须是数值") from e
     raw.update(payload)
+    if raw["no_cache"] and raw["offline"]:
+        raise ValueError("--no-cache 与 --offline 互斥：离线模式无法绕过缓存")
     # CLI 来源的 steps/step-range 也归一成与 JSON 相同的结构
     if isinstance(raw["steps"], str):
         raw["steps"] = sorted({_as_int(v, "steps", minimum=0)
@@ -312,8 +327,11 @@ def describe(args, adapter):
                 "init": {"type": "string", "default": None,
                          "desc": "指定起报时次 YYYYMMDDHH；不传则由第一个字段锁定 / 自动回退"},
                 "bbox": {"type": "object|number[4]", "desc": "自定义绘图范围；不传则用 area 预设"},
-                "area": {"type": "string", "default": "china",
+                "area": {"type": "string", "default": settings.runtime("area", "china"),
                          "desc": "预设区域；传 bbox 时它只提供 name/cities 等附加配置"},
+                "customConfig": {"type": "object",
+                                 "desc": "可选覆盖：{runtime,area:{name,cities},style:{layers:{图层名:{字段:值}}}}；"
+                                         "优先级高于 config/settings.yaml"},
                 "resol": {"type": "string", "default": adapter.default_resol,
                           "desc": f"该源可用分辨率：{list(adapter.resols)}"},
                 "source": {"type": "string", "default": "ecmwf",
@@ -325,6 +343,9 @@ def describe(args, adapter):
                 "title": {"type": "string", "desc": "自定义标题，覆盖自动标题"},
                 "offline": {"type": "bool", "default": False},
                 "refresh": {"type": "bool", "default": False},
+                "noCache": {"type": "bool", "default": False,
+                            "desc": "完全跳过缓存读取（含起报时次探测），强制联网重新下载；"
+                                    "与 offline 互斥"},
                 "standardMap": {"type": "string", "default": None,
                                 "desc": "标准地图清单 JSON 路径；启用后只画清单里的已审核边界并标注审图号"},
                 "basin": {"type": "string", "default": "w",
@@ -338,8 +359,9 @@ def describe(args, adapter):
                               "desc": f"画布高度（英寸）；默认 {DEFAULT_FIGSIZE[1]:g}"},
                 "equalAspect": {"type": "bool", "default": False,
                                 "desc": "true=严格等比例地理形状；false=按 mapAspect 展开"},
-                "mapAspect": {"type": "float", "default": DEFAULT_MAP_ASPECT, "range": [0.8, 3.0],
-                              "desc": f"地图框宽高比；默认 {DEFAULT_MAP_ASPECT:g}，1.75 为 PlateCarree 严格等比例"},
+                "mapAspect": {"type": "float", "default": None, "range": [0.8, 3.0],
+                              "desc": "地图框宽高比；缺省按区域经纬跨度自动推导"
+                                      "（方形经纬度等比例，中国区=1.75），显式传参覆盖"},
             },
         },
         "activeSource": args.source,
@@ -350,6 +372,7 @@ def describe(args, adapter):
         "areas": {key: {"lon": list(cfg["lon"]), "lat": list(cfg["lat"]),
                         "name": cfg["name"], "cities": cfg.get("cities")}
                   for key, cfg in areas.AREAS.items()},
+        "config": settings.effective(),
         "bbox": {
             "object": {"lonMin": 0, "latMin": 0, "lonMax": 1, "latMax": 1},
             "array": "[lonMin, latMin, lonMax, latMax]",
@@ -364,9 +387,9 @@ def describe(args, adapter):
         },
         "elements": spec.element_catalog(),
         "stacking": {
-            "rule": "一张图最多一个主填色层；等值线/风羽可任意叠加",
+            "rule": "一张图最多一个主填色层；等值线/风羽/风矢/极值标注可任意叠加",
             "fillKinds": list(spec.FILL_KINDS),
-            "overlayKinds": ["contour", "barbs"],
+            "overlayKinds": ["contour", "barbs", "quiver", "extrema"],
             "ordering": "按 zorder 从小到大绘制；elements 数组顺序只决定字段加载顺序",
             "sameInit": "所有字段强制同一 init/step/resol，不同网格不自动 regrid",
         },
@@ -399,7 +422,7 @@ def resolve_layers(args):
         product = spec.PRODUCTS[product_name]
         layers = spec.validate_stack([spec.LAYERS[n] for n in product.layers])
         title, combo = product.title, product_name
-    return layers, title, combo
+    return [spec.apply_style(layer) for layer in layers], title, combo
 
 
 def list_products():
@@ -424,21 +447,43 @@ def _basin_set(raw):
     return items
 
 
+_CLIENT_CACHE = {}
+
+
+def _client(args, adapter):
+    """按 (数据源, 分辨率, 镜像) 复用取数客户端。
+
+    EC 的 azure 镜像在构造 Client 时就会向 planetarycomputer 请求 SAS token，
+    批量模式下逐产品新建客户端 = 逐产品一次 token 请求，会被限流（429，
+    连全缓存的纯出图产品都失败）。一个进程一个客户端，token 在客户端内复用。
+    """
+    if args.offline:
+        return None
+    key = (args.source, args.resol, getattr(args, "mirror", None))
+    if key not in _CLIENT_CACHE:
+        _CLIENT_CACHE[key] = adapter.make_client(
+            args.resol, getattr(args, "mirror", "azure"))
+    return _CLIENT_CACHE[key]
+
+
 def run_plot(args, adapter):
     """画一张图，返回结果字典；不负责打印 PLOT_RESULT，便于批量模式复用。"""
     layers, product_title, product_name = resolve_layers(args)
+    custom_area_cfg = settings.area_overrides()
     bbox = areas.parse_bbox(getattr(args, "bbox", None))
-    area = areas.from_bbox(bbox, base=args.area) if bbox else areas.AREAS[args.area]
+    if bbox:
+        area = areas.custom_area(bbox, custom_area_cfg, base=args.area)
+    else:
+        area = areas.override_area(areas.AREAS[args.area], custom_area_cfg)
     data_root = paths.data_dir(args.source)
     standard_map = sm.load_standard_map(args.standard_map) if args.standard_map else None
     strict = args.strict_basemap or standard_map is not None
 
-    refresh = args.refresh
+    refresh = args.refresh or args.no_cache
     if args.offline and refresh:
         print("[warn] --offline 下忽略 --refresh，只用本地缓存")
         refresh = False
-    mirror = getattr(args, "mirror", "azure")
-    client = None if args.offline else adapter.make_client(args.resol, mirror)
+    client = _client(args, adapter)
 
     field_names = spec.fields_for_layers(layers)
     missing = [n for n in field_names if n not in spec.FIELDS]
@@ -520,7 +565,8 @@ def run_plot(args, adapter):
                           for k, v in data.items()}
             area_tag = storm.storm_id
             out_png = paths.product_output_dir(
-                args.source, init_date, init_hour, product_name) / paths.png_name(
+                args.source, init_date, init_hour, area_tag,
+                product_name) / paths.png_name(
                 init_date, init_hour, args.step, product_name, area_tag, args.resol,
                 prefix=adapter.png_prefix)
             meta = dict(init_date=init_date, init_hour=init_hour, step=args.step,
@@ -560,9 +606,18 @@ def run_plot(args, adapter):
 
     area_tag = areas.bbox_tag(bbox) if bbox else args.area
 
+    # 地图框宽高比：缺省按区域经纬跨度推导（方形经纬度等比例，PlateCarree
+    # 惯例）。固定 1.45 是按中国区调的，会把窄高/宽扁的区域（东亚、西北
+    # 太平洋）压扁；显式 --map-aspect / mapAspect 仍然优先。
+    map_aspect = args.map_aspect
+    if map_aspect is None:
+        map_aspect = max(0.8, min(3.0, (area["lon"][1] - area["lon"][0])
+                                  / max(area["lat"][1] - area["lat"][0], 0.1)))
+
     init_date, init_hour = init
     out_png = paths.product_output_dir(
-        args.source, init_date, init_hour, product_name) / paths.png_name(
+        args.source, init_date, init_hour, area_tag,
+        product_name) / paths.png_name(
         init_date, init_hour, args.step, product_name, area_tag, args.resol,
         prefix=adapter.png_prefix)
     meta = dict(init_date=init_date, init_hour=init_hour, step=args.step,
@@ -578,7 +633,7 @@ def run_plot(args, adapter):
                  basemap=args.basemap, provinces=not args.no_provinces,
                  cities=not args.no_cities, dpi=args.dpi,
                  figsize=figsize, equal_aspect=args.equal_aspect,
-                 map_aspect=args.map_aspect, standard_map=standard_map,
+                 map_aspect=map_aspect, standard_map=standard_map,
                  strict=strict)
     return {
         "mode": "single", "png": str(png), "source": args.source,
@@ -640,13 +695,13 @@ def _probe_init(args, adapter, steps):
 
     批量/系列模式不再逐产品逐字段重复走时次回退链（那会把"批次未发布"
     变成对每个产品各回退一遍，既慢又会静默下载到不同的起报时次）。
+    --no-cache 时探测也强制联网，避免锁到当天缓存里的较早批次。
     """
     if args.init:
         return args.init
     data_root = paths.data_dir(args.source)
-    client = None if args.offline else adapter.make_client(
-        args.resol, getattr(args, "mirror", "azure"))
-    area = areas.AREAS[args.area]
+    client = _client(args, adapter)
+    area = areas.override_area(areas.AREAS[args.area], settings.area_overrides())
     fields = [f for f in spec.FIELDS.values()
               if f.derive is None and f.data_format == "grib"]
     for s in steps:
@@ -657,7 +712,8 @@ def _probe_init(args, adapter, steps):
             try:
                 _, init = adapter.load_field(
                     field, field_step, args.resol, data_root, area,
-                    client=client, refresh=False, force_init=None)
+                    client=client, refresh=getattr(args, "no_cache", False),
+                    force_init=None)
                 print(f"==> 起报时次锁定 {init[0]:%Y-%m-%d} {init[1]:02d}UTC（整批共用）")
                 return init
             except Exception:

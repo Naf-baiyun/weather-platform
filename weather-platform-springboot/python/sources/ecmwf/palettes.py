@@ -7,13 +7,13 @@
 from sources.shared.palettes import (  # noqa: F401
     CMA_PRECIP_COLORS, CAPE_COLORS, MOISTURE_STOPS, PRECIP_COLORS,
     PRECIP_OVER_COLOR, T2M_ANCHORS, T2M_TICKS, T2M_VMAX, T2M_VMIN,
-    WIND10_STOPS, WIND_SPEED_STOPS,
+    WIND10_STOPS,
     discrete, gradient, normalized, temperature_cmap,
 )
 
 __all__ = [
     "CMA_PRECIP_COLORS", "CAPE_COLORS", "MOISTURE_STOPS", "PRECIP_COLORS",
     "PRECIP_OVER_COLOR", "T2M_ANCHORS", "T2M_TICKS", "T2M_VMAX", "T2M_VMIN",
-    "WIND10_STOPS", "WIND_SPEED_STOPS",
+    "WIND10_STOPS",
     "discrete", "gradient", "normalized", "temperature_cmap",
 ]

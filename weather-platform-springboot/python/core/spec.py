@@ -5,10 +5,13 @@
 分别由数据源包注册进来，新增要素不需要改公共引擎。
 """
 import hashlib
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from typing import Any, Callable, Optional
 
 import numpy as np
+from matplotlib.colors import is_color_like
+
+from core import settings
 
 
 @dataclass(frozen=True)
@@ -39,7 +42,7 @@ class LayerSpec:
     """一个图层怎么画：颜色、色阶、线型、层级全在这里，业务分支为零。"""
     name: str
     field: Optional[str] = None      # 单字段图层；多字段图层（风羽 u/v）用 fields
-    kind: str = "contourf"           # contourf / contour / pcolormesh / barbs / tc_track
+    kind: str = "contourf"           # contourf / contour / barbs / quiver / extrema / tc_track
     levels: Optional[np.ndarray] = None
     cmap: Any = None                 # 字符串或 matplotlib Colormap 对象
     norm: Any = None                 # 可选：Normalize / BoundaryNorm，按数值精确映射颜色
@@ -57,6 +60,8 @@ class LayerSpec:
     colorbar_label: str = ""
     colorbar_ticks: Any = None       # 可选：自定义色标刻度数组
     colorbar_ticklabels: Any = None  # 可选：与 colorbar_ticks 等长的文字标签（分类色标用）
+    colorbar_groups: tuple = ()      # 可选：色标分组名，((起, 止, 名称), ...)，横向标在色标上方
+    cat_levels: int = 0              # 分类填色专用：>0 时按 (类-1)*cat_levels+档位 解码分场平滑
     fields: tuple = ()               # 多字段图层（如风场 u/v）优先于 field
     label: str = ""
     # 风羽/风矢箭头（kind="barbs" / "quiver"）专用，共用 stride 与抽稀密度
@@ -67,12 +72,15 @@ class LayerSpec:
     # 风矢箭头（kind="quiver"）专用
     quiver_scale: Optional[float] = None     # None=matplotlib 自适应；数值越小箭头越长
     quiver_width: float = 0.0035             # 箭杆宽度（英寸）
+    quiver_unit: bool = False                # 方向模式：矢量归一化，箭头等长只表方向
     # 极值标注（kind="extrema"）专用：阈值内局部极值打 H/L，符号在上数值在下
     extrema_radius: int = 8                  # 邻域半径（格点），判定局部中心的窗口
     extrema_min: float = 998.0               # 极小值阈值：低于此值才标 L
     extrema_max: float = 1020.0              # 极大值阈值：高于此值才标 H
     extrema_min_sep: int = 20                # 同类中心最小间隔（格点），避免密密麻麻
     extrema_fontsize: float = 9.0
+    extrema_high_color: str = "#c0392b"      # H 中心颜色，可由外部配置覆盖
+    extrema_low_color: str = "#2166ac"       # L 中心颜色，可由外部配置覆盖
 
 
 @dataclass(frozen=True)
@@ -201,6 +209,37 @@ def register_product(item):
     return _register(PRODUCTS, item.name, item, "产品")
 
 
+_NON_CONFIG_FIELDS = frozenset({
+    "name", "field", "fields", "kind",              # 图层身份 / 取数结构
+    "quiver_unit",                                  # 渲染方式（科学口径，不开放覆盖）
+    "levels", "colorbar_ticks", "colorbar_ticklabels",  # 刻度：业务阈值留在代码里
+})
+
+
+def apply_style(layer):
+    """按 settings.yaml / 请求的覆盖生成新 LayerSpec；不改注册表里的原对象。
+
+    只允许改颜色等非刻度样式字段；刻度（levels / colorbar_ticks）与图层身份、
+    取数结构一样不开放覆盖，避免改到业务口径或偷换字段。
+    """
+    overrides = settings.style_overrides(layer.name, active_source())
+    if not overrides:
+        return layer
+    allowed = {f.name for f in fields(LayerSpec)} - _NON_CONFIG_FIELDS
+    unknown = set(overrides) - allowed
+    if unknown:
+        raise ValueError(
+            f"图层 {layer.name} 的样式覆盖字段非法：{sorted(unknown)}；"
+            f"可用：{sorted(allowed)}")
+    for key, value in overrides.items():
+        if key != "colors" and not key.endswith("_color"):
+            continue
+        values = value if isinstance(value, (list, tuple)) else (value,)
+        if not all(isinstance(v, str) and is_color_like(v) for v in values):
+            raise ValueError(f"图层 {layer.name} 的 {key} 不是合法颜色：{value!r}")
+    return replace(layer, **overrides)
+
+
 def layer_fields(layer):
     """一个图层依赖的字段名（有序）：多字段图层用 fields，否则用 field。
 
@@ -268,8 +307,7 @@ def single_colorbar(layers):
 def _default_layer_for_field(name):
     """字段名兜底成一个默认图层：优先带色标的填色层，其次任意单字段图层。"""
     candidates = [layer for layer in LAYERS.values() if layer_fields(layer) == (name,)]
-    filled = [layer for layer in candidates
-              if layer.kind in ("contourf", "pcolormesh")]
+    filled = [layer for layer in candidates if layer.kind == "contourf"]
     for layer in filled:
         if layer.colorbar:
             return layer
@@ -307,14 +345,14 @@ def element_catalog():
     return catalog
 
 
-FILL_KINDS = ("contourf", "pcolormesh")
+FILL_KINDS = ("contourf",)
 
 
 def validate_stack(layers):
     """叠图硬约束：一张图只允许一个主填色层。
 
-    两个 contourf/pcolormesh 会互相覆盖，且只能显示一个色标，属于误导性出图；
-    等值线 / 风羽 / 网格数值可以任意叠加，由 zorder 决定前后层次。
+    两个 contourf 会互相覆盖，且只能显示一个色标，属于误导性出图；
+    等值线 / 风羽 / 风矢可以任意叠加，由 zorder 决定前后层次。
     自由组合、产品配方、Java 的 elements 数组都走这里统一裁决，
     不让各要素样式脚本自己决定「谁盖谁」。
     """

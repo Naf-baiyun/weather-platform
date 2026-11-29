@@ -5,12 +5,46 @@
 """
 import math
 
-AREAS = {
-    "china": dict(lon=(70, 140), lat=(15, 55), name="中国"),
-    "south": dict(lon=(95, 140), lat=(5, 45), name="华南-西太平洋"),
-    "guangdong": dict(lon=(109.4, 117.5), lat=(20.0, 25.7), name="广东省",
-                      cities="440000"),   # 21 个地级市边界，见 core/boundaries.py
-}
+from core import settings
+
+# 预设区域来自 config/settings.yaml；自定义区域走 bbox + customConfig.area。
+AREAS = settings.areas()
+
+
+def _check_cities(code):
+    if not code:
+        return
+    from core import boundaries
+    if code not in boundaries.CITY_SOURCES:
+        raise ValueError(
+            f"未知市级边界编码 {code}，可用：{sorted(boundaries.CITY_SOURCES)}；"
+            "新增编码请在 core/boundaries.py 的 CITY_SOURCES 登记数据源")
+
+
+def override_area(area, cfg):
+    """用请求里的 area 覆盖预设区域的 name / cities，不修改原对象。"""
+    result = dict(area)
+    if cfg.get("name"):
+        result["name"] = str(cfg["name"])
+    if "cities" in cfg:
+        _check_cities(cfg["cities"])
+        result["cities"] = cfg["cities"]
+    return result
+
+
+def custom_area(bbox, cfg=None, base="china"):
+    """bbox + 可选覆盖构造区域；name/cities 可来自请求，坐标强制走 parse_bbox 校验。"""
+    if base not in AREAS:
+        raise ValueError(f"未知基准区域 {base}，可用：{sorted(AREAS)}")
+    cfg = cfg or {}
+    lon0, lat0, lon1, lat1 = parse_bbox(bbox)
+    area = override_area(AREAS[base], cfg)
+    area["lon"] = (lon0, lon1)
+    area["lat"] = (lat0, lat1)
+    area["bbox"] = (lon0, lat0, lon1, lat1)
+    if not cfg.get("name"):
+        area["name"] = f"自定义范围 {lon0:g}~{lon1:g}°E, {lat0:g}~{lat1:g}°N"
+    return area
 
 BBOX_ALIASES = {
     "lonMin": "lonMin", "lonmin": "lonMin", "lon_min": "lonMin", "west": "lonMin",
@@ -59,16 +93,8 @@ def parse_bbox(value):
 
 
 def from_bbox(bbox, base="china"):
-    """用 bbox 覆盖预设区域的经纬度；name / cities 仍取自 base（如 guangdong 带市界）。"""
-    if base not in AREAS:
-        raise ValueError(f"未知基准区域 {base}，可用：{sorted(AREAS)}")
-    lon0, lat0, lon1, lat1 = parse_bbox(bbox)
-    area = dict(AREAS[base])
-    area["lon"] = (lon0, lon1)
-    area["lat"] = (lat0, lat1)
-    area["name"] = f"自定义范围 {lon0:g}~{lon1:g}°E, {lat0:g}~{lat1:g}°N"
-    area["bbox"] = (lon0, lat0, lon1, lat1)
-    return area
+    """兼容旧调用：用 bbox 覆盖预设区域，name / cities 仍取自 base。"""
+    return custom_area(bbox, None, base)
 
 
 def bbox_tag(bbox):

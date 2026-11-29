@@ -2,11 +2,13 @@
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File setup_env.ps1                # default conda env: weather
 #   powershell -ExecutionPolicy Bypass -File setup_env.ps1 -EnvName wx    # custom env name
+#   powershell -ExecutionPolicy Bypass -File setup_env.ps1 -PipIndex https://pypi.tuna.tsinghua.edu.cn/simple
 #
 # Prefers conda (keeps eccodes DLL in <env>/Library/bin, which core/bootstrap.py relies on);
 # falls back to python venv + pip when conda is not found.
 param(
-    [string]$EnvName = "weather"
+    [string]$EnvName = "weather",
+    [string]$PipIndex = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -39,7 +41,7 @@ if ($conda) {
     }
     Write-Host "==> Installing deps (conda-forge, includes eccodes binaries, may take a while)..."
     & $conda install -y -n $EnvName -c conda-forge `
-        numpy matplotlib pillow cartopy shapely xarray cfgrib ecmwf-opendata requests
+        numpy matplotlib pillow cartopy shapely xarray cfgrib ecmwf-opendata requests pdbufr pyyaml
     if ($LASTEXITCODE -ne 0) { throw "conda install failed" }
     $pythonExe = & $conda run -n $EnvName python -c "import sys; print(sys.executable)"
     Write-Host ""
@@ -62,9 +64,11 @@ if (-not (Test-Path $VenvDir)) {
     if ($LASTEXITCODE -ne 0) { throw "venv creation failed" }
 }
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
+$pipIndexArgs = @()
+if ($PipIndex) { $pipIndexArgs = @("-i", $PipIndex) }
 Write-Host "==> Upgrading pip and installing requirements.txt ..."
-& $VenvPython -m pip install --upgrade pip
-& $VenvPython -m pip install -r (Join-Path $ScriptDir "requirements.txt")
+& $VenvPython -m pip install --upgrade pip @pipIndexArgs
+& $VenvPython -m pip install -r (Join-Path $ScriptDir "requirements.txt") @pipIndexArgs
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 
 # ---------------------------------------------------------------- verify

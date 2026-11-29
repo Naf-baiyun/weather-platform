@@ -5,8 +5,12 @@
 （`0-1 day acc` / `18-24 hour acc`），不是从起报累积，所以没有「差分出 3h 降水」
 这一步，两个累积时段直接当两个字段注册。
 """
+import numpy as np
+
 from core.spec import FieldSpec, register_field
-from sources.shared.derive import (flux_divergence, magnitude, precip_type,
+from sources.shared.derive import (accumulation_difference, bulk_shear,
+                                   flux_divergence, freezing_level_height,
+                                   magnitude, precip_type, precip_type_rate,
                                    temperature_tendency,
                                    vapour_flux_component, wind_speed)
 
@@ -14,6 +18,7 @@ KELVIN_OFFSET = 273.15
 PA_PER_HPA = 100.0
 GP_PER_DAGPM = 10.0
 G_PER_KG = 1000.0
+MM_PER_M = 1000.0
 
 PL_LEVELS = (925, 850, 700, 500, 200)    # 200 hPa 供高空急流产品使用
 
@@ -35,6 +40,20 @@ def to_dagpm(da):
 
 def to_g_per_kg(da):
     return da * G_PER_KG
+
+
+def to_mm(da):
+    """m → mm（SNOD 积雪深度的 GRIB 原始单位是 m）。"""
+    return da * MM_PER_M
+
+
+def to_cin_negative(da):
+    """CIN 统一为负值约定（0 ~ 负值，越负抑制越强）。
+
+    GRIB 各版本对 CIN 的符号约定不一：有的给负能量，有的给正的幅度值；
+    取 -abs 兼容两种编码，正值幅度被归一到负值，负值原样保留。
+    """
+    return da.copy(data=-np.abs(np.asarray(da.values, dtype=float)))
 
 
 def _ground(name, var, level, fcst, names, convert, units, label):
@@ -81,6 +100,33 @@ register_field(FieldSpec(
     name="ptype", requires=("crain", "cfrzr", "cicep", "csnow"),
     derive=precip_type,
     units="", label="降水相态"))
+
+# 相态×强度复合分类：相态码 × 6h 平均雨强（mm/h），与 TT 图口径一致。
+# 派生字段不额外下载 GRIB；tp6h 是 GFS 的 6 小时时段累积量。
+register_field(FieldSpec(
+    name="ptype_rate", requires=("ptype", "tp6h"),
+    derive=precip_type_rate,
+    units="", label="相态×6h平均雨强复合分类"))
+
+# 降雪与积雪（.idx 实测 2026-11-27）：pgrb2 无 ASNOW；WEASD 是雪水当量，
+# 从起报累积（f003=3 hour fcst / f006=6 hour fcst / f024=24 hour fcst），
+# 与 EC 的 sf 同口径，可做时段差分；SNOD 是积雪深度（m → mm）。
+# cfgrib 短名实测：WEASD→sdwe、SNOD→sde（eccodes 与 NCEP 变量名不同）
+_ground("weasd", "WEASD", "surface", ANY_FCST,
+        ("sdwe", "weasd"), None, "mm", "累积降雪（水当量，从起报累积）")
+_ground("snod", "SNOD", "surface", ANY_FCST,
+        ("sde", "snod", "sd"), to_mm, "mm", "积雪深度")
+
+register_field(FieldSpec(
+    name="weasd_t0", param="WEASD",
+    selector=("WEASD", "surface", ANY_FCST),
+    grib_names=("sdwe", "weasd"), step_delta=-3,
+    units="mm", label="累积降雪（前 3h 基准时效）"))
+
+register_field(FieldSpec(
+    name="snow_interval", requires=("weasd", "weasd_t0"),
+    derive=accumulation_difference("weasd", "weasd_t0"),
+    units="mm", label="最近 3 小时降雪量"))
 
 
 def _pressure(name, var, level, names, convert, units, label):
@@ -155,3 +201,44 @@ register_field(FieldSpec(
 register_field(FieldSpec(
     name="dt850", requires=("t850_t1", "t850_t0"), derive=temperature_tendency,
     units="°C", label="850 hPa 24 小时变温"))
+
+
+# ---------------------------------------------------------------- 0°C 层高度（冻结高度）
+# 与 ECMWF 同一插值公式：pgrb2 虽有 0°C 层高度的 HGT 消息，为保持两源
+# 同名同画法（shared hzero_fill），统一由气压层温度/高度插值派生
+register_field(FieldSpec(
+    name="hzero",
+    requires=("t925", "t850", "t700", "t500",
+              "gh925", "gh850", "gh700", "gh500"),
+    derive=freezing_level_height, units="m",
+    label="0°C 层高度（冻结高度）"))
+
+
+# ---------------------------------------------------------------- 强天气与对流诊断（两源通用）
+_ground("dpt", "DPT", "2 m above ground", HOUR_FCST,
+        ("d2m", "dpt"), to_celsius, "°C", "2米露点")
+
+# 垂直速度：GRIB2 变量 VVEL，cfgrib 短名 w（负=上升）
+for _level in (500, 700):
+    _ground(f"w{_level}", "VVEL", f"{_level} mb", HOUR_FCST,
+            ("w", "vvel"), None, "Pa/s", f"{_level} hPa 垂直速度")
+
+register_field(FieldSpec(
+    name="shear06", requires=("u10", "v10", "u500", "v500"),
+    derive=bulk_shear("u500", "v500", "u10", "v10"),
+    units="m/s", label="0-6 km 深层风切变（V500−V10m）"))
+
+
+# ---------------------------------------------------------------- GFS 独有强天气成品量
+# 层次/窗口描述以 .idx 实测为准；REFC 是整层最大反射率（组合反射率）
+_ground("cin", "CIN", "surface", HOUR_FCST,
+        ("cin",), to_cin_negative, "J/kg", "对流抑制 CIN")
+# 4LFTX 的 cfgrib 短名是 lftx4（LFTX 是 500-1000 mb 抬升指数，勿混）
+_ground("lftx", "4LFTX", "surface", HOUR_FCST,
+        ("lftx4", "lftx"), None, "K", "最佳抬升指数（4LFTX）")
+# HLCY 层次 .idx 实测为 3000-0 m above ground（0-3 km）
+_ground("hlcy", "HLCY", "3000-0 m above ground", ANY_FCST,
+        ("hlcy",), None, "m²/s²", "0-3 km 风暴相对螺旋度")
+# REFC 层次 .idx 实测为 entire atmosphere（整层最大反射率）
+_ground("refc", "REFC", "entire atmosphere", ANY_FCST,
+        ("refc",), None, "dBZ", "组合反射率")

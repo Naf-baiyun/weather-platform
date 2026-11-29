@@ -13,3 +13,4 @@ cfgrib
 ecmwf-opendata
 requests
 pdbufr
+pyyaml

@@ -29,6 +29,30 @@ def wind_speed(u_name, v_name):
     return _calc
 
 
+def bulk_shear(u_hi, v_hi, u_lo, v_lo):
+    """生成深层风切变派生函数：上下两层风矢量差的大小（m/s）。
+
+    0-6 km 体切变取 V(500 hPa) − V(10 m)（500 hPa 约 5.5~6 km），
+    是深对流组织度（超级单体/飑线）的关键参数。
+    """
+    def _calc(fields):
+        du = fields[u_hi] - fields[u_lo]
+        dv = fields[v_hi] - fields[v_lo]
+        return np.sqrt(du ** 2 + dv ** 2)
+    return _calc
+
+
+def accumulation_difference(cur_name, prev_name):
+    """生成累积量差分派生函数：当前时效累积 − 前一时效累积（负值截 0）。
+
+    「从起报累积到该时效」的量（EC tp/sf、GFS WEASD）做时段差分的通用公式；
+    数值噪声或积雪消融可能产生极小负值，截断为 0。
+    """
+    def _calc(fields):
+        return (fields[cur_name] - fields[prev_name]).clip(min=0.0)
+    return _calc
+
+
 def vapour_flux_component(q_name, wind_name):
     """生成单分量水汽通量派生函数：F = q·V / g。
 
@@ -50,6 +74,11 @@ def magnitude(x_name, y_name):
 
 EARTH_RADIUS = 6.371e6    # 地球半径（m），球面经纬网格差分用
 DIV_SCALE = 1e5           # 每米散度 → 1e-7 g/(cm²·hPa·s) 业务量纲（×0.01 换厘米再 ×1e7）
+
+# 0°C 层高度插值用的气压层（自下而上）与对应的位势高度字段（dagpm）；
+# EC / GFS 两源注册的同名字段（t925…t500、gh925…gh500），插值公式跨源共用
+FREEZING_T_LEVELS = ("t925", "t850", "t700", "t500")
+FREEZING_Z_LEVELS = ("gh925", "gh850", "gh700", "gh500")
 
 
 def flux_divergence(fx_name, fy_name):
@@ -86,3 +115,50 @@ def precip_type(fields):
         flag = np.nan_to_num(np.asarray(fields[name].values, dtype=float)) > 0.5
         out[flag] = code
     return base.copy(data=out)
+
+
+# 相态×强度复合分类的档位：6 小时平均雨强（mm/h），细分 12 档。
+# 4 种相态（雨/冻雨/冰粒/雪）× 12 档 + 无降水 1 档 = 49 类。
+PTYPE_RATE_EDGES = (0.1, 0.2, 0.5, 1, 2, 3, 4, 6, 8, 10, 15, 24)
+PTYPE_RATE_LABELS = ("0.1", "0.2", "0.5", "1", "2", "3",
+                     "4", "6", "8", "10", "15", "24")
+
+
+def precip_type_rate(fields):
+    """相态码 × 6h 平均雨强 → 单一复合分类码（GFS 专用）。
+
+    编码 = (相态码-1) × 12 + 档位(1~12)；无降水 = 0，总类别 0~48（49 类）。
+    输入 ptype（相态码）与 tp6h（6h 累积 mm），雨强 = tp6h / 6。
+    档位 0（雨强 < 0.1）视为无降水；1~12 对应 PTYPE_RATE_EDGES 分档。
+    """
+    ptype = np.asarray(fields["ptype"].values, dtype=float)
+    tp6h = np.asarray(fields["tp6h"].values, dtype=float)
+    rate = np.nan_to_num(tp6h, nan=0.0) / 6.0
+    bins = np.digitize(rate, PTYPE_RATE_EDGES)  # 0~12，0=雨强不足 0.1
+    out = np.where((ptype > 0) & (bins > 0), (ptype - 1) * 12 + bins, 0)
+    return fields["ptype"].copy(data=out)
+
+
+def freezing_level_height(fields):
+    """0°C 层高度（m）：相邻气压层之间温度过 0°C 线性插值。
+
+    开放数据没有直接的冻结高度参数；用 t925/850/700/500 与对应 gh 插值派生。
+    自下而上扫描 (925,850) / (850,700) / (700,500) 三组层间，取第一组
+    「下暖（≥0°C）上冷（≤0°C）」的层间做线性插值（即最贴地的冻结层）；
+    整柱都低于 0°C（冬季寒潮）时冻结层贴地，按 0 m 处理，避免整图空白；
+    整柱都高于 0°C（深厚暖柱）时无解，保持 NaN，填色层自然留白。
+    """
+    temps = np.stack([np.asarray(fields[name].values, dtype=float)
+                      for name in FREEZING_T_LEVELS])
+    heights = np.stack([np.asarray(fields[name].values, dtype=float)
+                        for name in FREEZING_Z_LEVELS]) * 10.0    # dagpm → m
+    result = np.full(temps.shape[1:], np.nan)
+    for i in range(len(FREEZING_T_LEVELS) - 1):
+        t_lo, t_hi = temps[i], temps[i + 1]
+        z_lo, z_hi = heights[i], heights[i + 1]
+        span = t_hi - t_lo
+        crossing = (t_lo >= 0) & (t_hi <= 0) & (span != 0) & np.isnan(result)
+        frac = np.divide(-t_lo, span, out=np.zeros_like(span), where=span != 0)
+        result = np.where(crossing, z_lo + (z_hi - z_lo) * frac, result)
+    result = np.where(np.isnan(result) & (temps[0] < 0), 0.0, result)
+    return fields[FREEZING_T_LEVELS[0]].copy(data=result)

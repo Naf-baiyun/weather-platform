@@ -58,16 +58,17 @@ def build_title(product_title, meta, area_name):
 # 插值距离过长填色面显软；12 英寸约 6.4px/格点，观感更紧实（对齐 TT 的
 # 4~5px/格点量级）。需要更大输出时用 --figwidth 显式传参。
 DEFAULT_FIGSIZE = (12.0, 11.5)
-DEFAULT_MAP_ASPECT = 1.45           # 地图框目标「宽/高」；1.75 为 PlateCarree 严格等比例
+# 地图框宽高比兜底值：plot.py 已按区域经纬跨度自动推导（方形经纬度等比例，
+# 中国区 70x40=1.75），此兜底仅覆盖未经推导的调用路径
+DEFAULT_MAP_ASPECT = 1.75
 
 
 def new_map(area, dpi=150, figsize=None, equal_aspect=False, map_aspect=None):
-    """地图框按 map_aspect 横向展开；equal_aspect=True 时恢复严格等比例。
+    """地图框按 map_aspect 铺满画布；equal_aspect=True 时恢复严格等比例。
 
-    GeoAxes 默认强制 equal，会把地图宽高比锁死在经纬度跨度上（中国区
-    70°x40° 即 1.75:1），画在偏方的画布里会大量留白。改为 auto + 固定
-    box_aspect：让国界 / 投影在横向铺得更开，又不至于完全拉成横幅。
-    map_aspect 是地图框的「宽/高」，越大越宽；1.75 等价于严格等比例。
+    map_aspect 是地图框的「宽/高」：plot.py 缺省按区域经纬跨度自动推导
+    （方形经纬度等比例，如中国区 70°x40°=1.75、东亚 51°x40°=1.275），
+    保证不同区域都不被拉伸压扁；显式传参可覆盖，None 用 DEFAULT_MAP_ASPECT 兜底。
     """
     proj = ccrs.PlateCarree()
     width, height = figsize or DEFAULT_FIGSIZE
@@ -103,6 +104,71 @@ def _effective_smooth(size, x, y):
     if spacing >= SMOOTH_REF_SPACING:
         window = min(window, 2)     # 粗网格轻平滑（如 GFS 0.25°：3 点 → 2 点）
     return max(1, min(window, 15))  # 上限防大窗口拖慢出图
+
+
+def _bilinear_zoom(values, factor):
+    """双线性放大网格：每个格点插成 factor×factor 细格。"""
+    h, w = values.shape
+    padded = np.pad(values.astype(float), 1, mode="edge")
+    out = np.empty((h * factor, w * factor), dtype=float)
+    t = np.arange(factor) / factor
+    for iy in range(h):
+        for ix in range(w):
+            block = padded[iy:iy + 2, ix:ix + 2]
+            top = block[0, 0] + (block[0, 1] - block[0, 0]) * t
+            bot = block[1, 0] + (block[1, 1] - block[1, 0]) * t
+            for k in range(factor):
+                wgt = t[k]
+                out[iy * factor + k, ix * factor:ix * factor + factor] = \
+                    top * (1 - wgt) + bot * wgt
+    return out
+
+
+def _smooth_cat_intensity(values, size, zoom, ncat):
+    """相态×强度复合码专用平滑：相态众数、强度双线性，分开处理避免假色。
+
+    复合码 = (相态-1)*ncat + 档位，0=无降水。相态是分类量（众数平滑 +
+    最近邻放大），档位是连续量（双线性放大）；两者分开插值再组合，
+    相态边界不会插值出中间相态的假色，强度梯度则平滑过渡。
+    """
+    v = np.asarray(values, dtype=np.int16)
+    ptype = np.where(v > 0, (v - 1) // ncat + 1, 0).astype(np.int16)
+    level = np.where(v > 0, (v - 1) % ncat + 1, 0).astype(float)
+    ptype_s = _smooth_categories(ptype, size)
+    ptype_f = np.repeat(np.repeat(ptype_s, zoom, axis=0), zoom, axis=1)
+    level_f = np.clip(np.round(_bilinear_zoom(level, zoom)), 1, ncat).astype(np.int16)
+    result = np.where(ptype_f > 0, (ptype_f - 1) * ncat + level_f, 0).astype(np.int16)
+    # 相态众数平滑可能产生 0 与有效相态混合，clamp 防止越界成黑色
+    return np.clip(result, 0, 4 * ncat).astype(np.int16)
+
+
+def _smooth_categories(values, size):
+    """分类码众数平滑：窗口内取出现最多的整数类别，消除离散填色的马赛克。
+
+    只对 >0 的类别参与众数投票（0=无降水不参与，避免把边缘小雨抹成无降水），
+    平票时保留中心格原值，保证不会凭空造出邻近相态。
+    """
+    if size <= 1:
+        return values
+    arr = np.asarray(values, dtype=np.int16)
+    h, w = arr.shape
+    padded = np.pad(arr, size // 2, mode="edge")
+    # 展开每个窗口为 (H, W, size*size)，对 >0 的类别做逐窗口众数
+    windows = np.lib.stride_tricks.sliding_window_view(padded, (size, size))
+    flat = windows.reshape(h, w, size * size)
+    out = np.zeros((h, w), dtype=np.int16)
+    center = size // 2
+    for iy in range(h):
+        for ix in range(w):
+            block = flat[iy, ix]
+            vals = block[block > 0]
+            if vals.size == 0:
+                continue
+            codes, counts = np.unique(vals, return_counts=True)
+            top = codes[counts == counts.max()]
+            c = arr[iy, ix]
+            out[iy, ix] = c if c in top else top[0]
+    return out
 
 
 def _smooth(values, size):
@@ -195,13 +261,19 @@ def _draw_quiver(ax, proj, layer, data, names):
         stride = max(1, round(max(ux.size, uy.size) / max(1, layer.barb_density)))
         stride = max(stride, _screen_stride(ax, ux, uy))
     window = (slice(None, None, stride), slice(None, None, stride))
-    print(f"[quiver] {layer.name}: {u_values[window].size} 个箭头（stride={stride}）")
+    u_plot, v_plot = u_values[window], v_values[window]
+    if layer.quiver_unit:
+        # 方向模式：矢量归一化成单位长度，所有箭头等长，只表输送方向；
+        # 强度信息由同图的填色色标承担，箭头不再表达大小
+        mag = np.sqrt(u_plot ** 2 + v_plot ** 2)
+        safe = np.where(mag > 0, mag, 1.0)
+        u_plot, v_plot = u_plot / safe, v_plot / safe
+    print(f"[quiver] {layer.name}: {u_plot.size} 个箭头（stride={stride}）")
     options = dict(transform=proj, color=layer.colors or "#4a4a4a",
                    width=layer.quiver_width, alpha=layer.alpha, zorder=layer.zorder)
     if layer.quiver_scale is not None:
         options["scale"] = layer.quiver_scale
-    return ax.quiver(ux[::stride], uy[::stride],
-                     u_values[window], v_values[window], **options)
+    return ax.quiver(ux[::stride], uy[::stride], u_plot, v_plot, **options)
 
 
 def _draw_extrema(ax, proj, layer, data, names):
@@ -231,8 +303,8 @@ def _draw_extrema(ax, proj, layer, data, names):
 
     candidates = []
     for kind, mask, threshold, want_max, color in (
-            ("H", is_high, layer.extrema_max, True, "#c0392b"),
-            ("L", is_low, layer.extrema_min, False, "#2166ac")):
+            ("H", is_high, layer.extrema_max, True, layer.extrema_high_color),
+            ("L", is_low, layer.extrema_min, False, layer.extrema_low_color)):
         ys, xs = np.where(mask & (v >= threshold if want_max else v <= threshold))
         for iy, ix in zip(ys, xs):
             candidates.append((float(v[iy, ix]), kind, int(iy), int(ix), color))
@@ -414,17 +486,35 @@ def _draw_layer(ax, proj, layer, data):
     x, y, v = _grid(data[names[0]], layer.name)
     if layer.kind == "contourf":
         norm_kwargs = {"norm": layer.norm} if layer.norm is not None else {}
-        # 分类填色（BoundaryNorm）改用 pcolormesh：contourf 即使 linewidths=0，
-        # 相邻类别交界处仍会残留一条细描边；pcolormesh 逐格填色且 edgecolors=none，
-        # 才是真正的纯色块无边界。
         if isinstance(layer.norm, matplotlib.colors.BoundaryNorm):
-            artist = ax.pcolormesh(x, y, v, cmap=layer.cmap, norm=layer.norm,
+            # 分类填色：分场平滑去马赛克。
+            # cat_levels>0 = 复合码（相态×档位）：相态众数平滑、档位双线性插值，
+            # 分开处理避免跨相态插值出假色；同时把网格放大 zoom 倍让格子变小。
+            # 普通分类（如 ptype）：只做众数平滑。
+            plot_v = v
+            px, py = x, y
+            if layer.smooth > 1:
+                if layer.cat_levels > 0:
+                    zoom = 4
+                    plot_v = _smooth_cat_intensity(v, layer.smooth, zoom, layer.cat_levels)
+                    px = np.interp(np.linspace(0, 1, x.size * zoom),
+                                   np.linspace(0, 1, x.size), x)
+                    py = np.interp(np.linspace(0, 1, y.size * zoom),
+                                   np.linspace(0, 1, y.size), y)
+                    px, py = np.meshgrid(px, py)
+                else:
+                    plot_v = _smooth_categories(v, layer.smooth)
+            artist = ax.pcolormesh(px, py, plot_v, cmap=layer.cmap, norm=layer.norm,
                                    shading="auto", alpha=layer.alpha,
                                    edgecolors="none", zorder=layer.zorder,
                                    transform=proj)
             return artist, True
         artist = ax.contourf(x, y, v, levels=layer.levels, cmap=layer.cmap,
                              extend=layer.extend, alpha=layer.alpha,
+                             # antialiased=False：关闭抗锯齿，消除相邻色带之间的
+                             # 细缝（分档填色"一圈一圈"的边缘线）；档位边界与
+                             # 分档读图语义保留，0.25°/0.1° 网格下边缘锯齿不可见
+                             antialiased=False,
                              zorder=layer.zorder, transform=proj, **norm_kwargs)
         return artist, True
     if layer.kind == "contour":
@@ -434,14 +524,6 @@ def _draw_layer(ax, proj, layer, data):
                             linewidths=layer.linewidths, linestyles=layer.linestyle,
                             alpha=layer.alpha, zorder=layer.zorder, transform=proj)
         return artist, False
-    if layer.kind == "pcolormesh":
-        norm = layer.norm
-        if norm is None and layer.levels is not None:
-            norm = matplotlib.colors.BoundaryNorm(layer.levels, len(layer.levels) - 1)
-        artist = ax.pcolormesh(x, y, v, cmap=layer.cmap, norm=norm,
-                               shading="auto", alpha=layer.alpha,
-                               zorder=layer.zorder, transform=proj)
-        return artist, True
     raise ValueError(f"未知图层类型 {layer.kind!r}；请在 core.render._draw_layer 扩展")
 
 
@@ -482,6 +564,16 @@ def render(layers, data, area, meta, out_png, title, basemap="10m",
                     cbar.ax.tick_params(labelsize=7)
             if layer.colorbar_ticklabels is not None:
                 cbar.set_ticklabels([str(t) for t in layer.colorbar_ticklabels])
+            if layer.colorbar_groups:
+                # 复合色标（如相态×强度）：在色标上方按段标分组名，
+                # 数值刻度保留在下方，两组信息不重叠。
+                lo, hi = cbar.mappable.get_clim()
+                span = hi - lo if hi > lo else 1.0
+                for start, end, label in layer.colorbar_groups:
+                    pos = ((start + end) / 2.0 - lo) / span
+                    cbar.ax.text(pos, 1.18, label, transform=cbar.ax.transAxes,
+                                 ha="center", va="bottom", fontsize=8, fontweight="bold")
+                cbar.ax.tick_params(axis="x", pad=14)
         if layer.kind == "contour" and layer.clabel:
             # 分段着色时数字自动跟随各自等值线颜色；clabel 的 colors 只接受单色
             line_color = layer.colors

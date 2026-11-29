@@ -14,5 +14,9 @@ for _path in sorted(Path(__file__).parent.glob("*.py")):
     if _path.stem != "__init__":
         import_module(f"{__package__}.{_path.stem}")
 
-# ECMWF 用共享模板的默认字段名与文案；GFS 在自己的 styles.py 里覆盖差异
-register_common_layers()
+# ECMWF 用共享模板的默认字段名与文案；GFS 在自己的 styles.py 里覆盖差异。
+# 唯一口径差异：EC 的 sd 是「雪深水当量」，GFS 的 SNOD 是真实深度，文案各自说明
+register_common_layers(text_map={
+    "snow_depth_fill": {"label": "积雪深度水当量填色",
+                        "colorbar_label": "积雪深度水当量（mm）"},
+})

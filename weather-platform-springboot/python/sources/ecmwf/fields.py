@@ -12,8 +12,9 @@
 import numpy as np
 
 from core.spec import FieldSpec, register_field
-from sources.shared.derive import (flux_divergence, magnitude,
-                                   temperature_tendency,
+from sources.shared.derive import (accumulation_difference, bulk_shear,
+                                   flux_divergence, freezing_level_height,
+                                   magnitude, temperature_tendency,
                                    vapour_flux_component, wind_speed)
 from .derived import precipitation_amount, precipitation_rate
 
@@ -164,6 +165,28 @@ register_field(FieldSpec(
     label=f"小时雨强（最近 {PRECIP_WINDOW_HOURS}h 平均）"))
 
 
+# ---------------------------------------------------------------- 降雪与积雪（水当量口径，与 tp 同为起报累积）
+register_field(FieldSpec(
+    name="sf", prefix="sf", param="sf", levtype="sfc",
+    grib_names=("sf",), to_display=to_mm, units="mm",
+    label="累积降雪（水当量）"))
+
+register_field(FieldSpec(
+    name="sd", prefix="sd", param="sd", levtype="sfc",
+    grib_names=("sd",), to_display=to_mm, units="mm",
+    label="积雪深度（水当量）"))
+
+register_field(FieldSpec(
+    name="sf_t0", prefix="sf", param="sf", levtype="sfc",
+    grib_names=("sf",), to_display=to_mm, step_delta=-PRECIP_WINDOW_HOURS,
+    units="mm", label=f"累积降雪（前 {PRECIP_WINDOW_HOURS}h 基准时效）"))
+
+register_field(FieldSpec(
+    name="sf_interval", requires=("sf", "sf_t0"),
+    derive=accumulation_difference("sf", "sf_t0"), units="mm",
+    label=f"最近 {PRECIP_WINDOW_HOURS} 小时降雪量"))
+
+
 # ---------------------------------------------------------------- 气压层
 def _register_pressure_levels():
     """gh / t / u / v / q / r 按层次展开，避免为每个层次复制六段相同的注册代码。"""
@@ -244,6 +267,38 @@ register_field(FieldSpec(
     name="dt850", requires=("t850_t1", "t850_t0"),
     derive=temperature_tendency, units="°C",
     label="850 hPa 24 小时变温"))
+
+
+# ---------------------------------------------------------------- 0°C 层高度（冻结高度）
+# 开放数据没有直接的冻结高度参数：用四个相邻气压层的温度/位势高度插值派生
+register_field(FieldSpec(
+    name="hzero",
+    requires=("t925", "t850", "t700", "t500",
+              "gh925", "gh850", "gh700", "gh500"),
+    derive=freezing_level_height, units="m",
+    label="0°C 层高度（冻结高度）"))
+
+
+# ---------------------------------------------------------------- 强天气与对流诊断
+# 2 米露点：暖湿输送与对流潜势经典量（开放数据直接提供 2d）
+# cfgrib 实测变量名是 d2m（与 GFS 同款，eccodes 不用 EC 的 2d 短名）
+register_field(FieldSpec(
+    name="dpt", prefix="dpt", param="2d", levtype="sfc",
+    grib_names=("2d", "d2m"), to_display=to_celsius,
+    units="°C", label="2米露点"))
+
+# 垂直速度：500/700 hPa 上升运动（GRIB 原始单位 Pa/s，负=上升）
+for _level in (500, 700):
+    register_field(FieldSpec(
+        name=f"w{_level}", prefix=f"w{_level}", param="w", levtype="pl",
+        levelist=_level, grib_names=("w",),
+        units="Pa/s", label=f"{_level} hPa 垂直速度"))
+
+# 0-6 km 深层风切变：V(500 hPa) − V(10 m)，深对流组织度关键参数
+register_field(FieldSpec(
+    name="shear06", requires=("u10", "v10", "u500", "v500"),
+    derive=bulk_shear("u500", "v500", "u10", "v10"),
+    units="m/s", label="0-6 km 深层风切变（V500−V10m）"))
 
 # ---------------------------------------------------------------- 台风轨迹
 # 开放数据的 tc 轨迹产品（BUFR，非格点场）：type=tf 等定制请求在 track.py，

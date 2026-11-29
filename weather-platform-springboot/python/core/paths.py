@@ -17,14 +17,15 @@ def output_dir(source="ecmwf"):
     return path
 
 
-def product_output_dir(source, date, hour, product):
-    """出图结果四级目录：output/{数据源}/{起报日期}/{起报时次}z/{产品名}/。
+def product_output_dir(source, date, hour, area, product):
+    """出图结果五级目录：output/{数据源}/{起报日期}/{起报时次}z/{区域}/{产品名}/。
 
-    Java 侧按此约定取图（如 gfs/20261123/00z/t2m/）；滚动删除按日期目录
-    整体清掉即可。文件名也含日期，与目录信息一致，方便按名检索。
+    区域层取 area_tag（预设区域 ID / bbox 标签 / 台风编号），同一批起报下
+    多区域出图互不混放。Java 侧按此约定取图（如 gfs/20261123/00z/china/t2m/）；
+    滚动删除按日期目录整体清掉即可。文件名也含日期与区域，与目录信息一致。
     """
     path = (output_dir(source) / f"{date:%Y%m%d}"
-            / f"{int(hour):02d}z" / str(product))
+            / f"{int(hour):02d}z" / str(area) / str(product))
     path.mkdir(parents=True, exist_ok=True)
     return path
 

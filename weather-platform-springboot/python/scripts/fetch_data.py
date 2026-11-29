@@ -4,7 +4,7 @@
 之后业务出图全部命中缓存，秒级返回。EC / GFS 都支持：
     python scripts/fetch_data.py --source ecmwf --step-range 0 168 3
     python scripts/fetch_data.py --source gfs --step-range 0 168 3
-    python scripts/fetch_data.py --source ecmwf --products t2m,ht --step-range 0 72 3
+    python scripts/fetch_data.py --source ecmwf --products t2m,wind10 --step-range 0 72 3
     python scripts/fetch_data.py --source ecmwf --elements t2m,msl --steps 0,6,12
 
 stdout 最后一行 FETCH_RESULT=<json>，Java 可解析预热结果。

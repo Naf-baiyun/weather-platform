@@ -67,9 +67,9 @@ def add_city_boundaries(ax, code, labels=True):
         geometries.append(shape(geometry))
         props = feature.get("properties", {})
         center = props.get("centroid") or props.get("center")
-        # 去掉「市」后缀更清爽；深圳由 basemap 的星标统一标记，避免重复
+        # 去掉「市」后缀更清爽
         name = (props.get("name") or "").removesuffix("市")
-        if labels and center and name and name != "深圳":
+        if labels and center and name:
             city_labels.append((float(center[0]), float(center[1]), name))
 
     ax.add_geometries(geometries, crs=ccrs.PlateCarree(), facecolor="none",
