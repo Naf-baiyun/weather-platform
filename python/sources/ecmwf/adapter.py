@@ -33,12 +33,22 @@ class EcmwfAdapter(SourceAdapter):
                 try:
                     da = source.crop(source.pick_var(path, names), area)
                     return (field.to_display(da) if field.to_display else da), init
-                except KeyError:
-                    print(f"[info] bundle 未含 {field.param}，回退单字段下载")
+                except (KeyError, EOFError):
+                    print(f"[info] bundle 未含 {field.param} 或已损坏，回退单字段下载")
         grib, init = source.resolve_data(
             client, data_root, field, step, resol,
             refresh=refresh, force_init=force_init, number=number)
-        da = source.crop(source.pick_var(grib, names), area)
+        try:
+            da = source.crop(source.pick_var(grib, names), area)
+        except EOFError as e:
+            # 魔数检查挡不住消息截断的下载残片：坏缓存会永久毒化该时效，
+            # 删掉强制重下一次（重下仍坏则照常上抛）
+            print(f"[warn] {grib.name} 缓存损坏（{e}），已删除，重新下载")
+            grib.unlink(missing_ok=True)
+            grib, init = source.resolve_data(
+                client, data_root, field, step, resol,
+                refresh=True, force_init=force_init, number=number)
+            da = source.crop(source.pick_var(grib, names), area)
         return (field.to_display(da) if field.to_display else da), init
 
     def prefetch(self, fields, step, resol, data_root, client,
