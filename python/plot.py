@@ -30,6 +30,7 @@ from core import areas, paths, settings, spec, station
 from core import standard_map as sm
 from core.render import DEFAULT_FIGSIZE, DEFAULT_MAP_ASPECT, build_title, render
 from core.render_ensemble import render_ensemble
+from core.render_series import render_point_series
 from sources import registry
 
 SOURCES = registry.SOURCE_NAMES
@@ -271,26 +272,34 @@ def build_request(argv=None):
         raw["point"] = {"lat": lat, "lon": lon,
                         "name": str(point.get("name") or f"{lat:.2f},{lon:.2f}")}
         plot_type = payload.get("plot_type") or "ensemble"
-        if plot_type != "ensemble":
-            raise ValueError(f"plot_type={plot_type!r} 暂不支持，仅 ensemble")
+        if plot_type not in ("ensemble", "point_series"):
+            raise ValueError(f"plot_type={plot_type!r} 暂不支持，仅 ensemble / point_series")
         raw["plot_type"] = plot_type
         conflicts = [k for k in ("area", "bbox", "product", "products",
                                  "all_products", "layers", "gif", "title")
                      if payload.get(k) is not None]
         if conflicts:
-            raise ValueError(f"单站集合模式不接受 {conflicts}：集合图不走区域/产品菜单/GIF/自定义标题")
-        elements = element_names(raw.get("elements")) or ["ens_t2m", "ens_tp"]
-        bad = [e for e in elements if not e.startswith("ens_")]
-        if bad:
-            raise ValueError(f"集合模式只能选 ens_* 要素，收到 {bad}")
-        raw["elements"] = elements
-        if payload.get("members") is not None:
-            members = _as_int(payload["members"], "members", minimum=2)
-            if members > 50:
-                raise ValueError("members 上限 50（enfo 共 50 个扰动成员）")
-            raw["members"] = members
+            raise ValueError(f"单站模式不接受 {conflicts}：单站图不走区域/产品菜单/GIF/自定义标题")
+        if plot_type == "ensemble":
+            elements = element_names(raw.get("elements")) or ["ens_t2m", "ens_tp"]
+            bad = [e for e in elements if not e.startswith("ens_")]
+            if bad:
+                raise ValueError(f"集合模式只能选 ens_* 要素，收到 {bad}")
+            raw["elements"] = elements
+            if payload.get("members") is not None:
+                members = _as_int(payload["members"], "members", minimum=2)
+                if members > 50:
+                    raise ValueError("members 上限 50（enfo 共 50 个扰动成员）")
+                raw["members"] = members
+            else:
+                raw["members"] = 50
         else:
-            raw["members"] = 50
+            # point_series：确定性预报单站时序（多要素可同图，单位不同见各自图例）
+            elements = element_names(raw.get("elements")) or ["t2m"]
+            bad = [e for e in elements if e.startswith("ens_")]
+            if bad:
+                raise ValueError(f"point_series 画确定性预报，不支持 ens_* 要素（集合请用 plot_type=ensemble）：{bad}")
+            raw["elements"] = elements
         if len(expand_steps(raw["step"], raw["steps"], raw["step_range"])) < 2:
             raise ValueError("单站集合图需要多个时效：请用 steps 或 stepRange 指定")
     if raw["no_cache"] and raw["offline"]:
@@ -385,7 +394,8 @@ def describe(args, adapter):
                           "desc": "单站集合预报：{\"lat\":22.54,\"lon\":114.06,\"name\":\"深圳\"}，"
                                   "出现即激活集合模式；与 area/bbox/product/gif 互斥"},
                 "plotType": {"type": "string", "default": "ensemble",
-                             "desc": "集合图类型，目前仅 ensemble（单站成员时序图）"},
+                             "desc": "单站图类型：ensemble（50 成员集合时序图）| "
+                                     "point_series（确定性要素单站时序图）"},
                 "members": {"type": "int", "default": 50, "range": [2, 50],
                             "desc": "集合成员数上限（enfo 共 50 个扰动成员），默认全量"},
                 "offline": {"type": "bool", "default": False},
@@ -841,11 +851,11 @@ def run_series(args, adapter, steps):
     return 2 if len(ok) < len(steps) else 0
 
 
-def _normalize_ensemble_steps(steps):
-    """规整到 enfo 官方发布网格：≤144h 每 3h、>144h 每 6h（00/12 UTC 起报）。
+def _normalize_station_steps(steps):
+    """规整到官方发布网格：≤144h 每 3h、>144h 每 6h（00/12 UTC 起报）。
 
-    网格外时效（如 153h）官方一律 404；不剔除的话该步整场下载失败，
-    全体成员因缺这一步被过滤，整个要素一张图都不出。提前剔除并打印。
+    oper 与 enfo 的发布网格相同；网格外时效（如 153h）官方一律 404，
+    不剔除的话该步整场下载失败，集合模式还会连带全体成员被过滤。
     """
     kept = []
     for s in steps:
@@ -864,7 +874,7 @@ def run_ensemble(args, adapter, steps):
     """单站集合图：逐时效加载 enfo 集合场 + oper 确定性场，插值到站点后出时序图。"""
     if args.source != "ecmwf":
         raise ValueError("集合预报目前仅支持 ecmwf（enfo 流），请 source=ecmwf")
-    steps = _normalize_ensemble_steps(steps)
+    steps = _normalize_station_steps(steps)
     if len(steps) < 2:
         raise ValueError("单站集合图规整后不足 2 个可用时效（enfo 网格："
                          "≤144h 每 3h、>144h 每 6h；06/18 UTC 起报只到 144h）")
@@ -984,6 +994,125 @@ def run_ensemble(args, adapter, steps):
     return 2 if errors else 0
 
 
+def run_point_series(args, adapter, steps):
+    """单站确定性时序图：确定性要素 × 多时效插值到站点画折线（剖面）图。
+
+    与 run_ensemble 共用取数/插值链但无成员维度；支持派生字段
+    （wspd10/tprate 等，requires 闭包逐时效现场计算，不额外下载）。
+    oper 06/18 UTC 起报只到 90h（00/12 到 360h），超出直接报错。
+    """
+    steps = _normalize_station_steps(steps)
+    if len(steps) < 2:
+        raise ValueError("单站时序图规整后不足 2 个可用时效（官方网格："
+                         "≤144h 每 3h、>144h 每 6h；06/18 UTC 起报只到 90h）")
+    if args.init and args.init[1] in (6, 18) and max(steps) > 90:
+        raise ValueError("oper 06/18 UTC 起报只到 90h；长时效请用 00/12 UTC 起报")
+    if not args.offline:
+        init = _probe_init(args, adapter, steps)
+    else:
+        init = args.init
+    if not init:
+        raise RuntimeError("离线模式无可用缓存，请显式指定 init 或去掉 offline")
+    init_date, init_hour = init
+    if init_hour in (6, 18) and max(steps) > 90:
+        raise ValueError("oper 06/18 UTC 起报只到 90h；长时效请用 00/12 UTC 起报")
+
+    data_root = paths.data_dir(args.source)
+    point = args.point
+    # 裁剪框只用于内存裁网格：下载仍是按成员×时效的官方分段
+    area = {"lon": (point["lon"] - 0.8, point["lon"] + 0.8),
+            "lat": (point["lat"] - 0.8, point["lat"] + 0.8),
+            "name": point["name"], "cities": None}
+    meta = dict(init_date=init_date, init_hour=init_hour, step=steps[-1],
+                resol=args.resol, source=args.source,
+                source_label=adapter.display_name,
+                resol_label=adapter.resol_label(args.resol))
+
+    unknown = [n for n in args.elements if n not in spec.FIELDS]
+    if unknown:
+        raise ValueError(f"未知要素 {unknown}（集合要素 ens_* 请用 plot_type=ensemble）")
+    nongrib = [n for n in args.elements if spec.FIELDS[n].data_format != "grib"]
+    if nongrib:
+        raise ValueError(f"{nongrib} 不是格点要素，单站时序图不支持")
+
+    POINT_WORKERS = 8
+    _tls = threading.local()
+
+    def thread_client():
+        # 不能走 _client() 的进程级缓存——多线程必须各持独立 Client
+        c = getattr(_tls, "client", None)
+        if c is None:
+            c = _tls.client = (
+                None if args.offline
+                else adapter.make_client(args.resol,
+                                         getattr(args, "mirror", "azure")))
+        return c
+
+    def _load_field_da(name, step, client):
+        """取一个字段该时效的裁剪 DataArray；派生字段按 requires 闭包现场计算。"""
+        field = spec.FIELDS[name]
+        if field.derive is None:
+            da, this_init = adapter.load_field(
+                field, step + field.step_delta, args.resol, data_root, area,
+                client=client, refresh=args.refresh, force_init=init)
+            if this_init != init:
+                raise RuntimeError(f"时效 {step}h 起报时次 {this_init} 与 {init} 不一致")
+            return da
+        data = {dep: _load_field_da(dep, step, client) for dep in field.requires}
+        print(f"[derive] {name} f{step:03d} <- {', '.join(field.requires)}")
+        return field.derive(data)
+
+    def _load_point(name, step):
+        c = thread_client()
+        da = _load_field_da(name, step, c)
+        return float(station.point_values(da, point["lat"], point["lon"])[0])
+
+    results, step_errors = {}, {}
+    with ThreadPoolExecutor(max_workers=POINT_WORKERS) as pool:
+        futures = {pool.submit(_load_point, n, s): (n, s)
+                   for n in args.elements for s in steps}
+        for fut in as_completed(futures):
+            key = futures[fut]
+            try:
+                results[key] = fut.result()
+            except Exception as e:
+                step_errors[key] = f"{type(e).__name__}: {e}"
+                print(f"[point_series] {key[0]} f{key[1]:03d} 失败：{step_errors[key]}")
+
+    series_list, summaries = [], []
+    for name in args.elements:
+        field = spec.FIELDS[name]
+        values = [results.get((name, s)) for s in steps]   # 缺时效 → None（线上断点）
+        if sum(v is not None for v in values) < 2:
+            print(f"[point_series] {name} 可用时效不足 2 个，不画该线")
+            continue
+        series_list.append({"name": name, "label": field.label, "units": field.units,
+                            "station": point["name"], "steps": steps, "values": values})
+        summaries.append({"element": name, "label": field.label, "units": field.units,
+                          "values": values})
+        for s, v in zip(steps, values):
+            if v is not None:
+                print(f"[point_series] {name} f{s:03d}: {v:.2f} {field.units}")
+
+    errors = [{"element": k[0], "step": k[1], "error": v}
+              for k, v in step_errors.items()]
+    if not series_list:
+        raise RuntimeError(f"单站时序图全部失败：{errors[:3]}")
+    tag = re.sub(r"[^\w\u4e00-\u9fff-]+", "_", point["name"]).strip("_") or "point"
+    out_dir = paths.product_output_dir(args.source, init_date, init_hour, tag,
+                                       "point_series")
+    png = out_dir / (f"{adapter.png_prefix}_{init_date:%Y%m%d}_{init_hour:02d}UTC_"
+                     f"f{steps[0]:03d}-{steps[-1]:03d}_point_{tag}_{args.resol}.png")
+    render_point_series(series_list, meta, png, dpi=args.dpi)
+    result = {"mode": "point_series", "ok": not errors, "png": str(png),
+              "series": summaries, "point": point, "source": args.source,
+              "sourceLabel": adapter.display_name, "resol": args.resol,
+              "init": f"{init_date:%Y%m%d}{init_hour:02d}", "steps": steps,
+              "errors": errors}
+    print("PLOT_RESULT=" + json.dumps(result, ensure_ascii=False))
+    return 2 if errors else 0
+
+
 def run_batch(args, adapter, steps):
     """把所有（或指定的）产品 × 所有时效各画一遍；单产品/单时效失败不影响其余。"""
     names = sorted(spec.PRODUCTS) if args.all_products else list(args.products)
@@ -1068,8 +1197,10 @@ def main(argv=None):
             return _fail(e)
     if getattr(args, "point", None) is not None:
         try:
-            return run_ensemble(args, adapter,
-                                expand_steps(args.step, args.steps, args.step_range))
+            steps = expand_steps(args.step, args.steps, args.step_range)
+            if args.plot_type == "point_series":
+                return run_point_series(args, adapter, steps)
+            return run_ensemble(args, adapter, steps)
         except Exception as e:
             return _fail(e)
     if args.all_products or args.products:
