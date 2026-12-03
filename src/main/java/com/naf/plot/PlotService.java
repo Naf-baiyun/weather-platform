@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
  * weather:
  *   plot:
  *     python-exe: D:/python/miniforge3/envs/weather-plot/python.exe   # 绝对路径
- *     python-dir: weather-platform-springboot/python                  # 相对进程启动目录
+ *     python-dir: python                                             # 相对进程启动目录
  *     timeout-minutes: 10
  * }</pre>
  */
