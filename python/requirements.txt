@@ -1,0 +1,16 @@
+# 气象绘图服务依赖（weather-platform-springboot/python）
+# 推荐用 conda 安装：eccodes / cfgrib / cartopy 走 conda-forge，
+# 保证 eccodes DLL 位于 <env>/Library/bin（core/bootstrap.py 依赖该布局）。
+# pip 兜底安装也可运行（pip 版 eccodes wheel 自带 DLL）。
+
+numpy
+matplotlib
+pillow
+cartopy
+shapely
+xarray
+cfgrib
+ecmwf-opendata
+requests
+pdbufr
+json5

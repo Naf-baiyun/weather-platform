@@ -1,0 +1,11 @@
+# 下载缓存与出图输出（体积大、可再生成）
+data/
+
+# 调试临时产物
+tmp_*.grib
+tmp_*.png
+describe_*.txt
+
+# 临时测试请求与一次性迁移脚本
+request_*.json
+_migrate_products.py

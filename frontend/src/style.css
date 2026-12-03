@@ -1,0 +1,21 @@
+:root {
+  --bg: #f5f7fa;
+  --card: #ffffff;
+  --text: #1a2b3c;
+  --muted: #6b7a8d;
+  --primary: #1f4e79;
+  --primary-light: #9ecae1;
+  --border: #e4eaf0;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}

@@ -1,0 +1,1117 @@
+// 绘图配置（JSON5，支持 // 注释）。刻度（levels/colorbar_ticks）只读留在代码里，改刻度=改代码；
+// 颜色优先级：代码默认 < 本文件全局 styles < 产品级 styles < 请求 customConfig。
+// products 是全部产品的唯一来源（内置产品已迁入），可改可删；图层在代码里，删产品不影响自由叠图。
+// 两套名字的分工：name 英文名用于请求引用与路径/文件名；title 中文名仅展示，请求传中文名不识别。
+{
+  "runtime": {
+    // 运行默认值，请求可覆盖
+    "step": 24,
+    "area": "china",
+    "basemap": "10m",
+    "mirror": "azure",
+    "dpi": 150,
+    "gifInterval": 600,
+    "basin": "w"
+  },
+  "areas": {
+    // 预设区域；自定义范围走请求 bbox
+    "china": {
+      "lon": [
+        70,
+        140
+      ],
+      "lat": [
+        15,
+        55
+      ],
+      "name": "中国"
+    },
+    "eastasia": {
+      "lon": [
+        95,
+        146
+      ],
+      "lat": [
+        15,
+        55
+      ],
+      "name": "东亚"
+    },
+    "nwpacific": {
+      "lon": [
+        105,
+        180
+      ],
+      "lat": [
+        0,
+        45
+      ],
+      "name": "西北太平洋"
+    },
+    "south": {
+      "lon": [
+        95,
+        140
+      ],
+      "lat": [
+        5,
+        45
+      ],
+      "name": "华南-西太平洋"
+    },
+    "guangdong": {
+      "lon": [
+        109.4,
+        117.5
+      ],
+      "lat": [
+        20.0,
+        25.7
+      ],
+      "name": "广东省",
+      "cities": "440000"
+    }
+  },
+  "styles": {
+    // 全局样式：改一处，EC/GFS 所有产品一起变
+    "palettes": {
+    // 色板：颜色数必须与代码锚点数一致，只能换色不能增删档位
+      "temperature": {
+        "colors": [
+          "#ff2870",
+          "#f02890",
+          "#e028a8",
+          "#d028bc",
+          "#b828cc",
+          "#9828d8",
+          "#7838e0",
+          "#5848e8",
+          "#3868f0",
+          "#2088f5",
+          "#7ce8f5",
+          "#7aecc8",
+          "#38d868",
+          "#68e040",
+          "#a0e828",
+          "#d0e828",
+          "#f8e028",
+          "#ffb028",
+          "#ff8018",
+          "#ff5028",
+          "#ff3038",
+          "#f82870",
+          "#e81890",
+          "#d818a8",
+          "#c818b8"
+        ]
+      },
+      "moisture": {
+        "colors": [
+          "#5b3a21",
+          "#8c6239",
+          "#b9976b",
+          "#ded0a8",
+          "#f2f2d9",
+          "#cfe8a9",
+          "#93d06a",
+          "#4faf63",
+          "#208f8a",
+          "#216a9e",
+          "#3b3f8f"
+        ]
+      },
+      "tendency": {
+        "colors": [
+          "#5b1f8f",
+          "#2a5fc4",
+          "#8fc4ee",
+          "#eef4f8",
+          "#fdeedd",
+          "#f8b968",
+          "#ee7d28",
+          "#c0232a"
+        ]
+      },
+      "shear": {
+        "colors": [
+          "#f7f7f7",
+          "#cdc3e6",
+          "#a68fd0",
+          "#7c52b8",
+          "#4a148c"
+        ]
+      },
+      "dbz": {
+        "colors": [
+          "#a8f5a0",
+          "#3cb44b",
+          "#0f7730",
+          "#f7f74a",
+          "#e6c229",
+          "#f59b2e",
+          "#ef6c2d",
+          "#e0341f",
+          "#b01f24",
+          "#c237b5",
+          "#8a2be2",
+          "#5b2a86",
+          "#dfe7f5",
+          "#111111"
+        ]
+      },
+      "mslp": {
+        "colors": [
+          "#225ea8",
+          "#3b82c4",
+          "#7db8db",
+          "#c6e0ee",
+          "#f7f7f7",
+          "#fbd1c4",
+          "#f4a189",
+          "#e3674e",
+          "#c94a3c",
+          "#a92c2c"
+        ]
+      },
+      "ptype": {
+        "colors": [
+          "#ffffff",
+          "#2ecc71",
+          "#f06292",
+          "#29b6f6",
+          "#9e9e9e"
+        ]
+      },
+      "snow": {
+        "colors": [
+          "#f7fbff",
+          "#d3e7f7",
+          "#a9cfea",
+          "#7db2da",
+          "#4d8ec4",
+          "#205a94"
+        ]
+      },
+      "hzero": {
+        "colors": [
+          "#2166ac",
+          "#67a9cf",
+          "#d6e6f2",
+          "#fddbc7",
+          "#ef8a62",
+          "#b2182b"
+        ]
+      },
+      "wind10": {
+        "colors": [
+          "#8fd0f0",
+          "#4fa8e0",
+          "#5ec96a",
+          "#cfe05a",
+          "#f7d03c",
+          "#f59b2e",
+          "#e45a2d",
+          "#c02a35",
+          "#7a1c5c"
+        ]
+      },
+      "cape": {
+        "colors": [
+          "#f7fbff",
+          "#e8f3e3",
+          "#d4ebc0",
+          "#f2df96",
+          "#f6c65b",
+          "#f0993e",
+          "#e56b2f",
+          "#d33f2c",
+          "#b3253f",
+          "#8a1f5c",
+          "#5b1660"
+        ]
+      },
+      "precip": {
+        "colors": [
+          "#eaf7df",
+          "#c4e9a8",
+          "#8ed37a",
+          "#4fb56d",
+          "#2b9aa5",
+          "#3f8fc9",
+          "#f1da5e",
+          "#ef9a3c",
+          "#d94a32"
+        ]
+      },
+      "precip_over": {
+        "colors": [
+          "#7b1a4f"
+        ]
+      },
+      "cma_precip": {
+        "colors": [
+          "#a6f28f",
+          "#3dba3d",
+          "#61b8ff",
+          "#0000e1",
+          "#fa00fa",
+          "#800040"
+        ]
+      }
+    },
+    "layers": {
+    // 图层颜色：等值线/风羽是单色字符串；msl_extrema 是 H/L 文字色
+      "msl_contour": {
+        "colors": "#000000"
+      },
+      "msl_gray_contour": {
+        "colors": "#666666"
+      },
+      "sp_isobar": {
+        "colors": "black"
+      },
+      "t2m_isotherm_minor": {
+        "colors": "white"
+      },
+      "t2m_isotherm_major": {
+        "colors": "#8f8f8f"
+      },
+      "t2m_zero": {
+        "colors": "#a855f7"
+      },
+      "t850_isotherm_minor": {
+        "colors": "white"
+      },
+      "t850_isotherm_major": {
+        "colors": "#8f8f8f"
+      },
+      "t850_zero": {
+        "colors": "#a855f7"
+      },
+      "dt850_contour": {
+        "colors": "#8f8f8f"
+      },
+      "gh925_contour": {
+        "colors": "#5a5a5a"
+      },
+      "gh850_contour": {
+        "colors": "#5a5a5a"
+      },
+      "gh700_contour": {
+        "colors": "#5a5a5a"
+      },
+      "tp_contour": {
+        "colors": "#3a3a3a"
+      },
+      "tp_interval_contour": {
+        "colors": "#3a3a3a"
+      },
+      "q925_contour": {
+        "colors": "#2f6b8f"
+      },
+      "q850_contour": {
+        "colors": "#2f6b8f"
+      },
+      "q700_contour": {
+        "colors": "#2f6b8f"
+      },
+      "q500_contour": {
+        "colors": "#2f6b8f"
+      },
+      "q200_contour": {
+        "colors": "#2f6b8f"
+      },
+      "uv10_barbs": {
+        "colors": "#3a3a3a"
+      },
+      "uv925_barbs": {
+        "colors": "#3a3a3a"
+      },
+      "uv850_barbs": {
+        "colors": "#3a3a3a"
+      },
+      "uv700_barbs": {
+        "colors": "#3a3a3a"
+      },
+      "uv500_barbs": {
+        "colors": "#3a3a3a"
+      },
+      "uv200_barbs": {
+        "colors": "#3a3a3a"
+      },
+      "quv925_barbs": {
+        "colors": "#3a3a3a"
+      },
+      "quv850_barbs": {
+        "colors": "#3a3a3a"
+      },
+      "quv700_barbs": {
+        "colors": "#3a3a3a"
+      },
+      "quv500_barbs": {
+        "colors": "#3a3a3a"
+      },
+      "quv200_barbs": {
+        "colors": "#3a3a3a"
+      },
+      "quv925_quiver": {
+        "colors": "#1a1a1a"
+      },
+      "quv850_quiver": {
+        "colors": "#1a1a1a"
+      },
+      "quv700_quiver": {
+        "colors": "#1a1a1a"
+      },
+      "uv200_quiver": {
+        "colors": "#4a4a4a"
+      },
+      "msl_extrema": {
+        "extrema_high_color": "#c0392b",
+        "extrema_low_color": "#2166ac"
+      }
+    }
+  },
+  "products": {
+    // 产品定义：数组结构。name=英文名（小写字母开头+数字/下划线），// 请求引用与输出路径/文件名的唯一标识；title=中文名，仅展示；// layers 与 elements 二选一；styles=产品级配色（键为图层英文名）
+    "ecmwf": [
+      {
+        "name": "cape",
+        "title": "最不稳定对流有效位能（MUCAPE）",
+        "layers": [
+          "cape_fill"
+        ]
+      },
+      {
+        "name": "dpt",
+        "title": "2米露点",
+        "layers": [
+          "dpt_fill"
+        ]
+      },
+      {
+        "name": "dt850",
+        "title": "850 hPa 24 小时变温",
+        "layers": [
+          "dt850_fill"
+        ]
+      },
+      {
+        "name": "gust",
+        "title": "10米阵风",
+        "layers": [
+          "gust_fill",
+          "uv10_barbs"
+        ]
+      },
+      {
+        "name": "hzero",
+        "title": "0°C 层高度（冻结高度）",
+        "layers": [
+          "hzero_fill"
+        ]
+      },
+      {
+        "name": "omega500",
+        "title": "500 hPa 垂直速度",
+        "layers": [
+          "w500_fill"
+        ]
+      },
+      {
+        "name": "omega700",
+        "title": "700 hPa 垂直速度",
+        "layers": [
+          "w700_fill"
+        ]
+      },
+      {
+        "name": "ptype",
+        "title": "降水相态",
+        "layers": [
+          "ptype_fill"
+        ]
+      },
+      {
+        "name": "pwat",
+        "title": "整层可降水量",
+        "layers": [
+          "pwat_fill"
+        ]
+      },
+      {
+        "name": "qdiv700",
+        "title": "700 hPa 水汽通量散度",
+        "layers": [
+          "qdiv700_fill"
+        ]
+      },
+      {
+        "name": "qdiv850",
+        "title": "850 hPa 水汽通量散度",
+        "layers": [
+          "qdiv850_fill"
+        ]
+      },
+      {
+        "name": "qflux700",
+        "title": "700 hPa 水汽通量与水汽风",
+        "layers": [
+          "qflux700_fill",
+          "quv700_quiver"
+        ]
+      },
+      {
+        "name": "qflux850",
+        "title": "850 hPa 水汽通量与水汽风",
+        "layers": [
+          "qflux850_fill",
+          "quv850_quiver"
+        ]
+      },
+      {
+        "name": "qflux925",
+        "title": "925 hPa 水汽通量与水汽风",
+        "layers": [
+          "qflux925_fill",
+          "quv925_quiver"
+        ]
+      },
+      {
+        "name": "rain_3h",
+        "title": "最近 3 小时降水量",
+        "layers": [
+          "tp_interval_fill"
+        ]
+      },
+      {
+        "name": "rain_accum",
+        "title": "累积降水（起报至预报时效）",
+        "layers": [
+          "tp_fill"
+        ]
+      },
+      {
+        "name": "rh500",
+        "title": "500 hPa 相对湿度与风",
+        "layers": [
+          "r500_fill",
+          "uv500_barbs"
+        ]
+      },
+      {
+        "name": "rh700",
+        "title": "700 hPa 相对湿度与风",
+        "layers": [
+          "r700_fill",
+          "uv700_barbs"
+        ]
+      },
+      {
+        "name": "rh850",
+        "title": "850 hPa 相对湿度与风",
+        "layers": [
+          "r850_fill",
+          "uv850_barbs"
+        ]
+      },
+      {
+        "name": "rh925",
+        "title": "925 hPa 相对湿度与风",
+        "layers": [
+          "r925_fill",
+          "uv925_barbs"
+        ]
+      },
+      {
+        "name": "shear06",
+        "title": "深层风切变（0-6 km）",
+        "layers": [
+          "shear06_fill"
+        ]
+      },
+      {
+        "name": "shum200",
+        "title": "200 hPa 比湿与风",
+        "layers": [
+          "q200_fill",
+          "uv200_barbs"
+        ]
+      },
+      {
+        "name": "shum500",
+        "title": "500 hPa 比湿与风",
+        "layers": [
+          "q500_fill",
+          "uv500_barbs"
+        ]
+      },
+      {
+        "name": "shum700",
+        "title": "700 hPa 比湿与风",
+        "layers": [
+          "q700_fill",
+          "uv700_barbs"
+        ]
+      },
+      {
+        "name": "shum850",
+        "title": "850 hPa 比湿与风",
+        "layers": [
+          "q850_fill",
+          "uv850_barbs"
+        ]
+      },
+      {
+        "name": "shum925",
+        "title": "925 hPa 比湿与风",
+        "layers": [
+          "q925_fill",
+          "uv925_barbs"
+        ]
+      },
+      {
+        "name": "snow_3h",
+        "title": "最近 3 小时降雪量",
+        "layers": [
+          "snow_interval_fill"
+        ]
+      },
+      {
+        "name": "snow_accum",
+        "title": "累积降雪（起报至预报时效）",
+        "layers": [
+          "snow_accum_fill"
+        ]
+      },
+      {
+        "name": "snow_depth",
+        "title": "积雪深度",
+        "layers": [
+          "snow_depth_fill"
+        ]
+      },
+      {
+        "name": "sp",
+        "title": "海平面气压",
+        "layers": [
+          "msl_fill",
+          "msl_gray_contour",
+          "msl_extrema",
+          "gh500_contour"
+        ]
+      },
+      {
+        "name": "t2m",
+        "title": "2米温度",
+        "layers": [
+          "t2m_fill",
+          "t2m_isotherm_major"
+        ]
+      },
+      {
+        "name": "tc_track",
+        "title": "热带气旋集合轨迹",
+        "layers": [
+          "tc_track"
+        ]
+      },
+      {
+        "name": "wind10",
+        "title": "10米风场与海平面气压",
+        "layers": [
+          "wspd10_fill",
+          "msl_contour",
+          "uv10_barbs"
+        ]
+      },
+      {
+        "name": "wind10_rain",
+        "title": "海平面气压与短时降水",
+        "layers": [
+          "msl_contour",
+          "tp_interval_fill",
+          "uv10_barbs"
+        ]
+      },
+      {
+        "name": "wind200",
+        "title": "200 hPa 风场与高度场",
+        "layers": [
+          "wspd200_fill",
+          "gh200_contour",
+          "uv200_barbs"
+        ]
+      },
+      {
+        "name": "wind200_rain",
+        "title": "200 hPa 高度场与短时降水",
+        "layers": [
+          "gh200_contour",
+          "tp_interval_fill",
+          "uv200_barbs"
+        ]
+      },
+      {
+        "name": "wind500",
+        "title": "500 hPa 风场与高度场",
+        "layers": [
+          "wspd500_fill",
+          "gh500_contour",
+          "uv500_barbs"
+        ]
+      },
+      {
+        "name": "wind500_rain",
+        "title": "500 hPa 高度场与短时降水",
+        "layers": [
+          "gh500_contour",
+          "tp_interval_fill",
+          "uv500_barbs"
+        ]
+      },
+      {
+        "name": "wind700",
+        "title": "700 hPa 风场与高度场",
+        "layers": [
+          "wspd700_fill",
+          "gh700_contour",
+          "uv700_barbs"
+        ]
+      },
+      {
+        "name": "wind700_rain",
+        "title": "700 hPa 高度场与短时降水",
+        "layers": [
+          "gh700_contour",
+          "tp_interval_fill",
+          "uv700_barbs"
+        ]
+      },
+      {
+        "name": "wind850",
+        "title": "850 hPa 风场与高度场",
+        "layers": [
+          "wspd850_fill",
+          "gh850_contour",
+          "uv850_barbs"
+        ]
+      },
+      {
+        "name": "wind850_rain",
+        "title": "850 hPa 高度场与短时降水",
+        "layers": [
+          "gh850_contour",
+          "tp_interval_fill",
+          "uv850_barbs"
+        ]
+      },
+      {
+        "name": "wind925",
+        "title": "925 hPa 风场与高度场",
+        "layers": [
+          "wspd925_fill",
+          "gh925_contour",
+          "uv925_barbs"
+        ]
+      },
+      {
+        "name": "wind925_rain",
+        "title": "925 hPa 高度场与短时降水",
+        "layers": [
+          "gh925_contour",
+          "tp_interval_fill",
+          "uv925_barbs"
+        ]
+      }
+    ],
+    "gfs": [
+      {
+        "name": "cape",
+        "title": "对流有效位能",
+        "layers": [
+          "cape_fill"
+        ]
+      },
+      {
+        "name": "cin",
+        "title": "对流抑制 CIN",
+        "layers": [
+          "cin_fill"
+        ]
+      },
+      {
+        "name": "dpt",
+        "title": "2米露点",
+        "layers": [
+          "dpt_fill"
+        ]
+      },
+      {
+        "name": "dt850",
+        "title": "850 hPa 24 小时变温",
+        "layers": [
+          "dt850_fill"
+        ]
+      },
+      {
+        "name": "gust",
+        "title": "10米阵风",
+        "layers": [
+          "gust_fill",
+          "uv10_barbs"
+        ]
+      },
+      {
+        "name": "hlcy",
+        "title": "0-3 km 风暴相对螺旋度",
+        "layers": [
+          "hlcy_fill"
+        ]
+      },
+      {
+        "name": "hzero",
+        "title": "0°C 层高度（冻结高度）",
+        "layers": [
+          "hzero_fill"
+        ]
+      },
+      {
+        "name": "lftx",
+        "title": "最佳抬升指数",
+        "layers": [
+          "lftx_fill"
+        ]
+      },
+      {
+        "name": "msl",
+        "title": "海平面气压",
+        "layers": [
+          "msl_contour"
+        ]
+      },
+      {
+        "name": "omega500",
+        "title": "500 hPa 垂直速度",
+        "layers": [
+          "w500_fill"
+        ]
+      },
+      {
+        "name": "omega700",
+        "title": "700 hPa 垂直速度",
+        "layers": [
+          "w700_fill"
+        ]
+      },
+      {
+        "name": "ptype",
+        "title": "降水相态",
+        "layers": [
+          "ptype_fill"
+        ]
+      },
+      {
+        "name": "ptype_rate",
+        "title": "降水相态×6h平均雨强",
+        "layers": [
+          "ptype_rate_fill",
+          "msl_contour",
+          "msl_extrema"
+        ]
+      },
+      {
+        "name": "pwat",
+        "title": "整层可降水量",
+        "layers": [
+          "pwat_fill"
+        ]
+      },
+      {
+        "name": "qdiv700",
+        "title": "700 hPa 水汽通量散度",
+        "layers": [
+          "qdiv700_fill"
+        ]
+      },
+      {
+        "name": "qdiv850",
+        "title": "850 hPa 水汽通量散度",
+        "layers": [
+          "qdiv850_fill"
+        ]
+      },
+      {
+        "name": "qflux700",
+        "title": "700 hPa 水汽通量与水汽风",
+        "layers": [
+          "qflux700_fill",
+          "quv700_quiver"
+        ]
+      },
+      {
+        "name": "qflux850",
+        "title": "850 hPa 水汽通量与水汽风",
+        "layers": [
+          "qflux850_fill",
+          "quv850_quiver"
+        ]
+      },
+      {
+        "name": "qflux925",
+        "title": "925 hPa 水汽通量与水汽风",
+        "layers": [
+          "qflux925_fill",
+          "quv925_quiver"
+        ]
+      },
+      {
+        "name": "rain24",
+        "title": "24小时累积降水",
+        "layers": [
+          "tp_fill"
+        ]
+      },
+      {
+        "name": "rain6h",
+        "title": "最近6小时降水",
+        "layers": [
+          "tp_interval_fill"
+        ]
+      },
+      {
+        "name": "refc",
+        "title": "组合反射率",
+        "layers": [
+          "refc_fill"
+        ]
+      },
+      {
+        "name": "rh500",
+        "title": "500 hPa 相对湿度与风",
+        "layers": [
+          "r500_fill",
+          "uv500_barbs"
+        ]
+      },
+      {
+        "name": "rh700",
+        "title": "700 hPa 相对湿度与风",
+        "layers": [
+          "r700_fill",
+          "uv700_barbs"
+        ]
+      },
+      {
+        "name": "rh850",
+        "title": "850 hPa 相对湿度与风",
+        "layers": [
+          "r850_fill",
+          "uv850_barbs"
+        ]
+      },
+      {
+        "name": "rh925",
+        "title": "925 hPa 相对湿度与风",
+        "layers": [
+          "r925_fill",
+          "uv925_barbs"
+        ]
+      },
+      {
+        "name": "shear06",
+        "title": "深层风切变（0-6 km）",
+        "layers": [
+          "shear06_fill"
+        ]
+      },
+      {
+        "name": "shum200",
+        "title": "200 hPa 比湿与风",
+        "layers": [
+          "q200_fill",
+          "uv200_barbs"
+        ]
+      },
+      {
+        "name": "shum500",
+        "title": "500 hPa 比湿与风",
+        "layers": [
+          "q500_fill",
+          "uv500_barbs"
+        ]
+      },
+      {
+        "name": "shum700",
+        "title": "700 hPa 比湿与风",
+        "layers": [
+          "q700_fill",
+          "uv700_barbs"
+        ]
+      },
+      {
+        "name": "shum850",
+        "title": "850 hPa 比湿与风",
+        "layers": [
+          "q850_fill",
+          "uv850_barbs"
+        ]
+      },
+      {
+        "name": "shum925",
+        "title": "925 hPa 比湿与风",
+        "layers": [
+          "q925_fill",
+          "uv925_barbs"
+        ]
+      },
+      {
+        "name": "snow_3h",
+        "title": "最近 3 小时降雪量",
+        "layers": [
+          "snow_interval_fill"
+        ]
+      },
+      {
+        "name": "snow_accum",
+        "title": "累积降雪（起报至预报时效）",
+        "layers": [
+          "snow_accum_fill"
+        ]
+      },
+      {
+        "name": "snow_depth",
+        "title": "积雪深度",
+        "layers": [
+          "snow_depth_fill"
+        ]
+      },
+      {
+        "name": "sp",
+        "title": "海平面气压",
+        "layers": [
+          "msl_fill",
+          "msl_gray_contour",
+          "msl_extrema",
+          "gh500_contour"
+        ]
+      },
+      {
+        "name": "t2m",
+        "title": "2米温度",
+        "layers": [
+          "t2m_fill",
+          "t2m_isotherm_major"
+        ]
+      },
+      {
+        "name": "wind10",
+        "title": "10米风场与海平面气压",
+        "layers": [
+          "wspd10_fill",
+          "msl_contour",
+          "uv10_barbs"
+        ]
+      },
+      {
+        "name": "wind10_rain",
+        "title": "海平面气压与短时降水",
+        "layers": [
+          "msl_contour",
+          "tp_interval_fill",
+          "uv10_barbs"
+        ]
+      },
+      {
+        "name": "wind200",
+        "title": "200 hPa 风场与高度场",
+        "layers": [
+          "wspd200_fill",
+          "gh200_contour",
+          "uv200_barbs"
+        ]
+      },
+      {
+        "name": "wind200_rain",
+        "title": "200 hPa 高度场与短时降水",
+        "layers": [
+          "gh200_contour",
+          "tp_interval_fill",
+          "uv200_barbs"
+        ]
+      },
+      {
+        "name": "wind500",
+        "title": "500 hPa 风场与高度场",
+        "layers": [
+          "wspd500_fill",
+          "gh500_contour",
+          "uv500_barbs"
+        ]
+      },
+      {
+        "name": "wind500_rain",
+        "title": "500 hPa 高度场与短时降水",
+        "layers": [
+          "gh500_contour",
+          "tp_interval_fill",
+          "uv500_barbs"
+        ]
+      },
+      {
+        "name": "wind700",
+        "title": "700 hPa 风场与高度场",
+        "layers": [
+          "wspd700_fill",
+          "gh700_contour",
+          "uv700_barbs"
+        ]
+      },
+      {
+        "name": "wind700_rain",
+        "title": "700 hPa 高度场与短时降水",
+        "layers": [
+          "gh700_contour",
+          "tp_interval_fill",
+          "uv700_barbs"
+        ]
+      },
+      {
+        "name": "wind850",
+        "title": "850 hPa 风场与高度场",
+        "layers": [
+          "wspd850_fill",
+          "gh850_contour",
+          "uv850_barbs"
+        ]
+      },
+      {
+        "name": "wind850_rain",
+        "title": "850 hPa 高度场与短时降水",
+        "layers": [
+          "gh850_contour",
+          "tp_interval_fill",
+          "uv850_barbs"
+        ]
+      },
+      {
+        "name": "wind925",
+        "title": "925 hPa 风场与高度场",
+        "layers": [
+          "wspd925_fill",
+          "gh925_contour",
+          "uv925_barbs"
+        ]
+      },
+      {
+        "name": "wind925_rain",
+        "title": "925 hPa 高度场与短时降水",
+        "layers": [
+          "gh925_contour",
+          "tp_interval_fill",
+          "uv925_barbs"
+        ]
+      }
+    ]
+  }
+}
