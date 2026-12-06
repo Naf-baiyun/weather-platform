@@ -14,6 +14,12 @@ class EcmwfAdapter(SourceAdapter):
     resol_labels = {"0p1": "0.1°", "0p25": "0.25°"}
     default_resol = "0p25"    # 0.1° 数据量 4 倍、发布晚 2 小时，显式传参时才用
 
+    # IFS open data：3 小时步长到 +144h，超过后官方改 6 小时步长（tc_track
+    # 轨迹另有窗口口径，见 track.STREAM_STEPS：00/12Z +240h、06/18Z +144h）
+    default_step = 24
+    step_interval = 3
+    max_step = 144
+
     def make_client(self, resol, mirror="azure"):
         return source.make_client(resol, mirror)
 

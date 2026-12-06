@@ -5,6 +5,7 @@
     python plot.py --offline --elements t2m,wind10 --bbox 109.4,20,117.5,25.7
     python plot.py --request-file request.json      # Java 端推荐：一次传完整请求
     python plot.py --describe                       # 机器可读的能力清单
+    python plot.py --capabilities                   # 精简能力快照（机构/精度/区域/产品），Java 启动时拉取
     python plot.py --list-products
     python plot.py --offline --all-products --resol 0p25 --init 2026111400
     python plot.py --offline --product t2m --steps 0,6,12,24 --gif   # 多时效批量 + GIF 动画
@@ -68,6 +69,8 @@ def build_parser():
     parser.add_argument("--request-file", help="完整请求 JSON 文件路径（UTF-8，推荐）")
     parser.add_argument("--describe", action="store_true",
                         help="输出机器可读的能力清单（产品/图层/要素/区域/请求字段）")
+    parser.add_argument("--capabilities", action="store_true",
+                        help="输出精简能力快照（数据源/分辨率/区域/产品/参数默认值），stdout 即纯压缩 JSON")
     parser.add_argument("--all-products", action="store_true",
                         help="批量出图：把 settings.json 里本源全部产品各画一遍")
     parser.add_argument("--products", help="批量出图：逗号分隔的产品名（--all-products 的子集）")
@@ -454,6 +457,96 @@ def describe(args, adapter):
         },
         "result": "stdout 最后一行 PLOT_RESULT=<json>，含 png / elements / bbox / extent 等；多时效为 mode=series（pngs/stepResults/gifs），批量模式为 mode=batch（results，逐产品含 pngs/gifs）",
         "exitCodes": {"0": "成功", "2": "业务错误（参数/缓存/取数/底图），stderr 以 [error] 开头"},
+    }
+
+
+def _capability_products():
+    """当前激活源的产品能力清单：settings.json 全部产品 + 图层派生的色标族。"""
+    result = []
+    for name, p in sorted(spec.PRODUCTS.items()):
+        layers = [spec.LAYERS[l] for l in p.layers if l in spec.LAYERS]
+        fill = next((l for l in layers if l.kind in spec.FILL_KINDS), None)
+        entry = {
+            "id": name,
+            "title": p.title,
+            "family": (fill.palette or None) if fill is not None else None,
+            "minStep": spec.required_step(layers) if layers else 0,
+            "layers": list(p.layers),
+        }
+        if p.elements:
+            entry["elements"] = list(p.elements)
+        result.append(entry)
+    return result
+
+
+def capabilities():
+    """精简能力快照（--capabilities）：Java 启动时拉取，替代硬编码枚举。
+
+    products 按三类出图形态分层：map（数值预报地图图）、ensemble（单站集合
+    时序图）、point_series（单站确定性时序图）。机构/精度/区域/产品全部以
+    Python 端注册表与 settings.json 为准，Java 与前端不得再静态枚举。
+    """
+    map_sources = []
+    ensemble_sources = []
+    series_sources = []
+    sources_list = []
+    for name in registry.SOURCE_NAMES:
+        adapter = registry.load(name)
+        sources_list.append({
+            "id": name,
+            "name": adapter.display_name,
+            "resolutions": list(adapter.resols),
+            "resolutionLabels": dict(adapter.resol_labels),
+            "defaultResolution": adapter.default_resol,
+            # 时效口径逐源自定，不统一（EC 与 GFS 的官方步长/上限不同）
+            "defaultStep": adapter.default_step,
+            "stepInterval": adapter.step_interval,
+            "maxStep": adapter.max_step,
+        })
+        map_sources.append({"name": name, "items": _capability_products()})
+        catalog = spec.element_catalog()
+        # 注意：element_catalog() 会跳过没有默认图层的字段，ens_* 集合要素
+        # 恰属此类，必须直接从字段注册表取，否则集合清单恒为空。
+        ensemble_sources.append({
+            "name": name,
+            "items": sorted(k for k in spec.FIELDS if k.startswith("ens_")),
+        })
+        series_sources.append({
+            "name": name,
+            "items": sorted(k for k in catalog if not k.startswith("ens_")),
+        })
+    products = [
+        {
+            "type": "map",
+            "label": "数值预报地图图",
+            "trigger": "product | elements | layers（出现 point 时互斥）",
+            "sources": map_sources,
+        },
+        {
+            "type": "ensemble",
+            "label": "单站集合时序图",
+            "trigger": "point + plotType=ensemble（默认）",
+            "note": "只能选 ens_* 集合要素；与 area/bbox/product/gif 互斥",
+            "sources": ensemble_sources,
+        },
+        {
+            "type": "point_series",
+            "label": "单站确定性时序（剖面）图",
+            "trigger": "point + plotType=point_series",
+            "note": "只能选非 ens_* 要素（产品名/图层名/字段名均可）",
+            "sources": series_sources,
+        },
+    ]
+    return {
+        "sources": sources_list,
+        "areas": [{"id": key, "name": cfg["name"]} for key, cfg in areas.AREAS.items()],
+        "products": products,
+        "basemaps": list(BASEMAPS),
+        "dpi": {"default": int(settings.runtime("dpi", 150)), "min": 50, "max": 600},
+        "gifInterval": {"default": int(settings.runtime("gifInterval", 600)), "min": 100},
+        "members": {"default": 50, "min": 2, "max": 50},
+        "plotTypes": ["ensemble", "point_series"],
+        "basins": ["w", "e", "l", "s", "p", "all"],
     }
 
 
@@ -1136,6 +1229,7 @@ def run_batch(args, adapter, steps):
         item = SimpleNamespace(**{
             **vars(args), "product": name, "elements": None, "layers": None,
             "products": None, "all_products": False, "describe": False,
+            "capabilities": False,
             "request": None, "request_file": None,
             "title": None,   # 批量时逐产品用自己的中文标题，不复用单图自定义标题
         })
@@ -1192,6 +1286,14 @@ def main(argv=None):
     if args.describe:
         try:
             print(json.dumps(describe(args, adapter), ensure_ascii=False, indent=2))
+            return 0
+        except Exception as e:
+            return _fail(e)
+    if getattr(args, "capabilities", False):
+        try:
+            # 纯 JSON 单行输出（无前缀标记），Java 直接按整个 stdout 解析
+            print(json.dumps(capabilities(), ensure_ascii=False,
+                             separators=(",", ":")))
             return 0
         except Exception as e:
             return _fail(e)

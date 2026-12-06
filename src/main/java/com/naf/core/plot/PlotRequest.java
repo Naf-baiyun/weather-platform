@@ -1,4 +1,4 @@
-package com.naf.plot;
+package com.naf.core.plot;
 
 import java.util.LinkedHashMap;
 import java.util.List;

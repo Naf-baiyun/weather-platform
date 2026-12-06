@@ -1,4 +1,4 @@
-package com.naf.plot;
+package com.naf.core.exception;
 
 /**
  * 绘图业务异常：进程启动失败、超时、Python 退出码非 0、结果解析失败。

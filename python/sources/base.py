@@ -17,6 +17,11 @@ class SourceAdapter(ABC):
     resol_labels = {}          # 分辨率 → 中文标签
     default_resol = ""
 
+    # 时效口径：各源自定，不跨源统一（capabilities 逐源下发）
+    default_step = 24          # 不传 step 时的默认时效
+    step_interval = 3          # 批量时效（steps/stepRange）的默认步长
+    max_step = None            # 该源官方支持的最长时效；None=代码层不设限
+
     def resol_label(self, resol):
         return self.resol_labels.get(resol, resol)
 

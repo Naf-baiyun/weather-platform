@@ -14,6 +14,11 @@ class GfsAdapter(SourceAdapter):
     resol_labels = {"0p25": "0.25°"}
     default_resol = "0p25"
 
+    # GFS 0.25° 官方 3 小时步长到 +384h（120h 内另有逐小时，平台暂不使用）
+    default_step = 24
+    step_interval = 3
+    max_step = 384
+
     def make_client(self, resol, mirror=None):
         return source.make_client(resol)      # GFS 无镜像，mirror 参数忽略
 
