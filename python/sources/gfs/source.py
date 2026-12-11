@@ -54,11 +54,10 @@ def grib_url(init, step, resol):
 
 
 def cache_path(data_dir, name, init, step, resol, suffix="grib2"):
-    """缓存文件位置：{数据源}/{日期}/{时次}z/，与出图目录同构。"""
+    """缓存文件位置：{数据源}/{日期}/{时次}z/（只算路径；_download_grib 落盘前才建目录）。"""
     date, hour = init
-    path = Path(data_dir) / f"{date:%Y%m%d}" / f"{hour:02d}z"
-    path.mkdir(parents=True, exist_ok=True)
-    return path / f"{name}_{date:%Y%m%d}{hour:02d}_f{step:03d}_{resol}.{suffix}"
+    return (Path(data_dir) / f"{date:%Y%m%d}" / f"{hour:02d}z"
+            / f"{name}_{date:%Y%m%d}{hour:02d}_f{step:03d}_{resol}.{suffix}")
 
 
 def cached_files(data_dir, name, step, resol, suffix="grib2"):

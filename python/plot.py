@@ -31,7 +31,7 @@ from core import areas, paths, settings, spec, station
 from core import standard_map as sm
 from core.render import DEFAULT_FIGSIZE, DEFAULT_MAP_ASPECT, build_title, render
 from core.render_ensemble import render_ensemble
-from core.render_series import render_point_series
+from core.render_profile import render_profile
 from sources import registry
 
 SOURCES = registry.SOURCE_NAMES
@@ -276,7 +276,8 @@ def build_request(argv=None):
                         "name": str(point.get("name") or f"{lat:.2f},{lon:.2f}")}
         plot_type = payload.get("plot_type") or "ensemble"
         if plot_type not in ("ensemble", "point_series"):
-            raise ValueError(f"plot_type={plot_type!r} 暂不支持，仅 ensemble / point_series")
+            raise ValueError(
+                f"plot_type={plot_type!r} 暂不支持，仅 ensemble / point_series")
         raw["plot_type"] = plot_type
         conflicts = [k for k in ("area", "bbox", "product", "products",
                                  "all_products", "layers", "gif", "title")
@@ -297,12 +298,9 @@ def build_request(argv=None):
             else:
                 raw["members"] = 50
         else:
-            # point_series：确定性预报单站时序（多要素可同图，单位不同见各自图例）
-            elements = element_names(raw.get("elements")) or ["t2m"]
-            bad = [e for e in elements if e.startswith("ens_")]
-            if bad:
-                raise ValueError(f"point_series 画确定性预报，不支持 ens_* 要素（集合请用 plot_type=ensemble）：{bad}")
-            raw["elements"] = elements
+            # point_series：单站垂直时序剖面，固定要素组（RH/温度/垂直速度/风）
+            # elements 不开放选择；层次取当前源 r/t/u/v 的公共层
+            raw["elements"] = None
         if len(expand_steps(raw["step"], raw["steps"], raw["step_range"])) < 2:
             raise ValueError("单站集合图需要多个时效：请用 steps 或 stepRange 指定")
     if raw["no_cache"] and raw["offline"]:
@@ -398,7 +396,7 @@ def describe(args, adapter):
                                   "出现即激活集合模式；与 area/bbox/product/gif 互斥"},
                 "plotType": {"type": "string", "default": "ensemble",
                              "desc": "单站图类型：ensemble（50 成员集合时序图）| "
-                                     "point_series（确定性要素单站时序图）"},
+                                     "point_series（单站垂直时序剖面图，固定要素组）"},
                 "members": {"type": "int", "default": 50, "range": [2, 50],
                             "desc": "集合成员数上限（enfo 共 50 个扰动成员），默认全量"},
                 "offline": {"type": "bool", "default": False},
@@ -483,7 +481,7 @@ def capabilities():
     """精简能力快照（--capabilities）：Java 启动时拉取，替代硬编码枚举。
 
     products 按三类出图形态分层：map（数值预报地图图）、ensemble（单站集合
-    时序图）、point_series（单站确定性时序图）。机构/精度/区域/产品全部以
+    时序图）、point_series（单站垂直时序剖面图）。机构/精度/区域/产品全部以
     Python 端注册表与 settings.json 为准，Java 与前端不得再静态枚举。
     """
     map_sources = []
@@ -504,7 +502,6 @@ def capabilities():
             "maxStep": adapter.max_step,
         })
         map_sources.append({"name": name, "items": _capability_products()})
-        catalog = spec.element_catalog()
         # 注意：element_catalog() 会跳过没有默认图层的字段，ens_* 集合要素
         # 恰属此类，必须直接从字段注册表取，否则集合清单恒为空。
         ensemble_sources.append({
@@ -513,7 +510,7 @@ def capabilities():
         })
         series_sources.append({
             "name": name,
-            "items": sorted(k for k in catalog if not k.startswith("ens_")),
+            "items": ["point_series"] if len(_profile_plan()[0]) >= 3 else [],
         })
     products = [
         {
@@ -531,9 +528,10 @@ def capabilities():
         },
         {
             "type": "point_series",
-            "label": "单站确定性时序（剖面）图",
+            "label": "单站垂直时序剖面图",
             "trigger": "point + plotType=point_series",
-            "note": "只能选非 ens_* 要素（产品名/图层名/字段名均可）",
+            "note": "固定要素组：RH 填色 + 温度/垂直速度等值线 + 全层风羽；"
+                    "elements 不开放选择，层次取该源 r/t/u/v 公共层",
             "sources": series_sources,
         },
     ]
@@ -1087,18 +1085,47 @@ def run_ensemble(args, adapter, steps):
     return 2 if errors else 0
 
 
-def run_point_series(args, adapter, steps):
-    """单站确定性时序图：确定性要素 × 多时效插值到站点画折线（剖面）图。
+# 单站确定性时序剖面图的固定要素组：层次候选，取当前源 r/t/u/v 的公共层
+# （与两源 fields.py 的 PL_LEVELS 一致，用户拍板 2026-12-09：1000~100 hPa 十层）
+PROFILE_LEVEL_CANDIDATES = (1000, 925, 850, 700, 600, 500, 400, 300, 200, 100)
 
-    与 run_ensemble 共用取数/插值链但无成员维度；支持派生字段
-    （wspd10/tprate 等，requires 闭包逐时效现场计算，不额外下载）。
-    oper 06/18 UTC 起报只到 90h（00/12 到 360h），超出直接报错。
+
+def _profile_plan():
+    """当前注册表的剖面取数计划：(r/t/u/v 公共层, w 层)。
+
+    w 是可选层：缺注册的源（如 GFS 仅 500/700 hPa）不取数、不画 ω 等值线；
+    r/t/u/v 公共层不足 3 层的源视为不支持剖面图。
     """
-    steps = _normalize_station_steps(steps)
+    levels = [lv for lv in PROFILE_LEVEL_CANDIDATES
+              if all(f"{v}{lv}" in spec.FIELDS for v in ("r", "t", "u", "v"))]
+    omega = [lv for lv in levels if f"w{lv}" in spec.FIELDS]
+    return levels, omega
+
+
+def run_point_series(args, adapter, steps):
+    """单站确定性时序剖面图：时间 × 气压层综合廓线（对标业务单点综合廓线图）。
+
+    固定要素组（elements 不开放选择）：RH 填色 + 温度/垂直速度等值线 + 全层
+    风羽；层次取当前源 r/t/u/v 的公共层（EC 1000~200 hPa 八层、GFS 925~200 五层）。
+    时效规整与 06/18 90h 上限仅 EC oper 适用。
+    """
+    levels, omega_levels = _profile_plan()
+    if len(levels) < 3:
+        raise ValueError(f"数据源 {args.source} 缺少气压层 r/t/u/v 字段，"
+                         f"不支持单站时序剖面图")
+    names = ([f"{v}{lv}" for lv in levels for v in ("r", "t", "u", "v")]
+             + [f"w{lv}" for lv in omega_levels])
+    # 官方发布网格规整：EC ≤144h 每 3h、>144h 每 6h；GFS ≤120h 每 3h、>120h 每 6h
+    # （GFS 的 6 小时层 123/129/… 不在 EC 网格上，不能套用同一套剔除规则）
+    if args.source == "ecmwf":
+        steps = _normalize_station_steps(steps)
+    else:
+        steps = sorted({s for s in steps if s % 3 == 0})
     if len(steps) < 2:
-        raise ValueError("单站时序图规整后不足 2 个可用时效（官方网格："
+        raise ValueError("单站剖面图规整后不足 2 个可用时效（官方网格："
                          "≤144h 每 3h、>144h 每 6h；06/18 UTC 起报只到 90h）")
-    if args.init and args.init[1] in (6, 18) and max(steps) > 90:
+    # 90h 上限与发布网格都是 EC oper 的口径；GFS 0.25° 是 ≤120h 每 3h、>120h 每 6h
+    if args.source == "ecmwf" and args.init and args.init[1] in (6, 18) and max(steps) > 90:
         raise ValueError("oper 06/18 UTC 起报只到 90h；长时效请用 00/12 UTC 起报")
     if not args.offline:
         init = _probe_init(args, adapter, steps)
@@ -1107,7 +1134,7 @@ def run_point_series(args, adapter, steps):
     if not init:
         raise RuntimeError("离线模式无可用缓存，请显式指定 init 或去掉 offline")
     init_date, init_hour = init
-    if init_hour in (6, 18) and max(steps) > 90:
+    if args.source == "ecmwf" and init_hour in (6, 18) and max(steps) > 90:
         raise ValueError("oper 06/18 UTC 起报只到 90h；长时效请用 00/12 UTC 起报")
 
     data_root = paths.data_dir(args.source)
@@ -1120,13 +1147,6 @@ def run_point_series(args, adapter, steps):
                 resol=args.resol, source=args.source,
                 source_label=adapter.display_name,
                 resol_label=adapter.resol_label(args.resol))
-
-    unknown = [n for n in args.elements if n not in spec.FIELDS]
-    if unknown:
-        raise ValueError(f"未知要素 {unknown}（集合要素 ens_* 请用 plot_type=ensemble）")
-    nongrib = [n for n in args.elements if spec.FIELDS[n].data_format != "grib"]
-    if nongrib:
-        raise ValueError(f"{nongrib} 不是格点要素，单站时序图不支持")
 
     POINT_WORKERS = 8
     _tls = threading.local()
@@ -1141,29 +1161,19 @@ def run_point_series(args, adapter, steps):
                                          getattr(args, "mirror", "azure")))
         return c
 
-    def _load_field_da(name, step, client):
-        """取一个字段该时效的裁剪 DataArray；派生字段按 requires 闭包现场计算。"""
-        field = spec.FIELDS[name]
-        if field.derive is None:
-            da, this_init = adapter.load_field(
-                field, step + field.step_delta, args.resol, data_root, area,
-                client=client, refresh=args.refresh, force_init=init)
-            if this_init != init:
-                raise RuntimeError(f"时效 {step}h 起报时次 {this_init} 与 {init} 不一致")
-            return da
-        data = {dep: _load_field_da(dep, step, client) for dep in field.requires}
-        print(f"[derive] {name} f{step:03d} <- {', '.join(field.requires)}")
-        return field.derive(data)
-
     def _load_point(name, step):
-        c = thread_client()
-        da = _load_field_da(name, step, c)
+        field = spec.FIELDS[name]
+        da, this_init = adapter.load_field(
+            field, step + field.step_delta, args.resol, data_root, area,
+            client=thread_client(), refresh=args.refresh, force_init=init)
+        if this_init != init:
+            raise RuntimeError(f"时效 {step}h 起报时次 {this_init} 与 {init} 不一致")
         return float(station.point_values(da, point["lat"], point["lon"])[0])
 
     results, step_errors = {}, {}
     with ThreadPoolExecutor(max_workers=POINT_WORKERS) as pool:
         futures = {pool.submit(_load_point, n, s): (n, s)
-                   for n in args.elements for s in steps}
+                   for n in names for s in steps}
         for fut in as_completed(futures):
             key = futures[fut]
             try:
@@ -1172,38 +1182,48 @@ def run_point_series(args, adapter, steps):
                 step_errors[key] = f"{type(e).__name__}: {e}"
                 print(f"[point_series] {key[0]} f{key[1]:03d} 失败：{step_errors[key]}")
 
-    series_list, summaries = [], []
-    for name in args.elements:
-        field = spec.FIELDS[name]
-        values = [results.get((name, s)) for s in steps]   # 缺时效 → None（线上断点）
-        if sum(v is not None for v in values) < 2:
-            print(f"[point_series] {name} 可用时效不足 2 个，不画该线")
-            continue
-        series_list.append({"name": name, "label": field.label, "units": field.units,
-                            "station": point["name"], "steps": steps, "values": values})
-        summaries.append({"element": name, "label": field.label, "units": field.units,
-                          "values": values})
-        for s, v in zip(steps, values):
-            if v is not None:
-                print(f"[point_series] {name} f{s:03d}: {v:.2f} {field.units}")
+    def _grid(var, grid_levels):
+        grid = np.full((len(grid_levels), len(steps)), np.nan)
+        for li, lv in enumerate(grid_levels):
+            for si, s in enumerate(steps):
+                val = results.get((f"{var}{lv}", s))
+                if val is not None:
+                    grid[li, si] = val
+        return grid
 
-    errors = [{"element": k[0], "step": k[1], "error": v}
-              for k, v in step_errors.items()]
-    if not series_list:
-        raise RuntimeError(f"单站时序图全部失败：{errors[:3]}")
+    grids = {var: _grid(var, levels) for var in ("r", "t", "u", "v")}
+    grids["w"] = _grid("w", omega_levels) if omega_levels else None
+    valid = [i for i in range(len(steps))
+             if not np.isnan(grids["r"][:, i]).all()]
+    if len(valid) < 2:
+        raise RuntimeError(f"单站剖面图可用时效不足 2 个："
+                           f"{list(step_errors.items())[:3]}")
+
     tag = re.sub(r"[^\w\u4e00-\u9fff-]+", "_", point["name"]).strip("_") or "point"
     out_dir = paths.product_output_dir(args.source, init_date, init_hour, tag,
                                        "point_series")
     png = out_dir / (f"{adapter.png_prefix}_{init_date:%Y%m%d}_{init_hour:02d}UTC_"
-                     f"f{steps[0]:03d}-{steps[-1]:03d}_point_{tag}_{args.resol}.png")
-    render_point_series(series_list, meta, png, dpi=args.dpi)
-    result = {"mode": "point_series", "ok": not errors, "png": str(png),
+                     f"f{steps[0]:03d}-{steps[-1]:03d}_profile_{tag}_{args.resol}.png")
+    render_profile(grids, levels, omega_levels, steps, meta, point, png, dpi=args.dpi)
+    summaries = [{"element": var,
+                  "units": spec.FIELDS[f"{var}{levels[0]}"].units,
+                  "levels": list(levels),
+                  "values": grids[var].tolist()}
+                 for var in ("r", "t", "u", "v")]
+    if omega_levels:
+        summaries.append({"element": "w",
+                          "units": spec.FIELDS[f"w{omega_levels[0]}"].units,
+                          "levels": list(omega_levels),
+                          "values": grids["w"].tolist()})
+    result = {"mode": "point_series", "ok": not step_errors, "png": str(png),
+              "levels": list(levels), "omegaLevels": list(omega_levels),
               "series": summaries, "point": point, "source": args.source,
               "sourceLabel": adapter.display_name, "resol": args.resol,
               "init": f"{init_date:%Y%m%d}{init_hour:02d}", "steps": steps,
-              "errors": errors}
+              "errors": [{"element": k[0], "step": k[1], "error": v}
+                         for k, v in step_errors.items()]}
     print("PLOT_RESULT=" + json.dumps(result, ensure_ascii=False))
-    return 2 if errors else 0
+    return 2 if step_errors else 0
 
 
 def run_batch(args, adapter, steps):
@@ -1302,6 +1322,8 @@ def main(argv=None):
             steps = expand_steps(args.step, args.steps, args.step_range)
             if args.plot_type == "point_series":
                 return run_point_series(args, adapter, steps)
+            if args.plot_type == "profile":
+                return run_point_profile(args, adapter, steps)
             return run_ensemble(args, adapter, steps)
         except Exception as e:
             return _fail(e)

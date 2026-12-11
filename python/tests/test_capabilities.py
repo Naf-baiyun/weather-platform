@@ -93,12 +93,10 @@ class CapabilitiesTest(unittest.TestCase):
         self.assertEqual(
             [e for e in ens_sources["ecmwf"] if not e.startswith("ens_")], [])
 
-        # 单站确定性时序层：非 ens_* 要素，且产品名/图层名/字段名都可作为要素
+        # 单站垂直剖面层：固定要素组，r/t/u/v 公共层足够的源给出 point_series 标识
         series_sources = {s["name"]: s["items"] for s in layers["point_series"]["sources"]}
-        self.assertIn("t2m", series_sources["ecmwf"])
-        self.assertNotIn("ens_t2m", series_sources["ecmwf"])
-        self.assertGreater(len(series_sources["ecmwf"]), len(map_sources["ecmwf"]),
-                           "确定性要素应包含产品名+图层名+字段名，多于产品数")
+        self.assertEqual(series_sources["ecmwf"], ["point_series"])
+        self.assertEqual(series_sources["gfs"], ["point_series"])
 
     def test_param_defaults(self):
         caps = self.caps

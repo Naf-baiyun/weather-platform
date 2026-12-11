@@ -18,7 +18,10 @@ from sources.shared.derive import (accumulation_difference, bulk_shear,
                                    vapour_flux_component, wind_speed)
 from .derived import precipitation_amount, precipitation_rate
 
-PL_LEVELS = (925, 850, 700, 500, 200)    # 200 hPa 供高空急流产品使用
+# 气压层统一口径（EC/GFS 一致，用户拍板 2026-12-09）：十层 1000~100 hPa。
+# 官方 pl 全集 t/r/u/v/w/q/gh 每层全有（f024 index 实测）；10 hPa 不注册
+# ——u10/v10 字段名与地面"10米风"冲突，且 RH 在平流层顶无意义
+PL_LEVELS = (1000, 925, 850, 700, 600, 500, 400, 300, 200, 100)
 
 # GRIB 原始单位 → 业务显示单位，集中定义避免魔法数字散落在各条注册项里
 KELVIN_OFFSET = 273.15
@@ -303,8 +306,8 @@ register_field(FieldSpec(
     grib_names=("2d", "d2m"), to_display=to_celsius,
     units="°C", label="2米露点"))
 
-# 垂直速度：500/700 hPa 上升运动（GRIB 原始单位 Pa/s，负=上升）
-for _level in (500, 700):
+# 垂直速度：全气压层（GRIB 原始单位 Pa/s，负=上升）；剖面图的黑色等值线数据源
+for _level in PL_LEVELS:
     register_field(FieldSpec(
         name=f"w{_level}", prefix=f"w{_level}", param="w", levtype="pl",
         levelist=_level, grib_names=("w",),

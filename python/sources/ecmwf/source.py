@@ -75,11 +75,10 @@ def cached_files(data_dir, prefix, step, resol):
 
 
 def grib_path(data_dir, prefix, init, step, resol):
-    """缓存文件位置：{数据源}/{日期}/{时次}z/，与出图目录同构。"""
+    """缓存文件位置：{数据源}/{日期}/{时次}z/（只算路径，落盘前才建目录）。"""
     date, hour = init
-    path = Path(data_dir) / f"{date:%Y%m%d}" / f"{hour:02d}z"
-    path.mkdir(parents=True, exist_ok=True)
-    return path / f"{prefix}_{date:%Y%m%d}{hour:02d}_f{step:03d}_{resol}.grib"
+    return (Path(data_dir) / f"{date:%Y%m%d}" / f"{hour:02d}z"
+            / f"{prefix}_{date:%Y%m%d}{hour:02d}_f{step:03d}_{resol}.grib")
 
 
 def resolve_data(client, data_dir, field, step, resol,
@@ -113,6 +112,8 @@ def resolve_data(client, data_dir, field, step, resol,
                    date=date.isoformat(), time=f"{hour:02d}")
         had_cache = valid_grib(target)
         try:
+            # 目录在确认要下载时才建：时效 404 / 批次未发布的空跑不留空目录
+            target.parent.mkdir(parents=True, exist_ok=True)
             client.retrieve(req, target)
         except Exception as e:
             # 下载失败只清理本次留下的残片，绝不删掉本来就有效的历史缓存
@@ -134,11 +135,10 @@ def resolve_data(client, data_dir, field, step, resol,
 
 # ---------------------------------------------------------------- 按时效合并 bundle（预热提速专用）
 def bundle_path(data_dir, levtype, init, step, resol):
-    """bundle 缓存位置：{数据源}/{日期}/{时次}z/bundle_{levtype}_…。"""
+    """bundle 缓存位置：{数据源}/{日期}/{时次}z/bundle_{levtype}_…（只算路径，落盘前才建目录）。"""
     date, hour = init
-    path = Path(data_dir) / f"{date:%Y%m%d}" / f"{hour:02d}z"
-    path.mkdir(parents=True, exist_ok=True)
-    return path / f"bundle_{levtype}_{date:%Y%m%d}{hour:02d}_f{step:03d}_{resol}.grib"
+    return (Path(data_dir) / f"{date:%Y%m%d}" / f"{hour:02d}z"
+            / f"bundle_{levtype}_{date:%Y%m%d}{hour:02d}_f{step:03d}_{resol}.grib")
 
 
 def find_bundle(data_dir, levtype, step, resol, force_init=None):
@@ -186,6 +186,7 @@ def resolve_bundle(client, data_dir, levtype, params, levelists, step, resol,
             req["levelist"] = "/".join(str(l) for l in levelists)
         had_cache = valid_grib(target)
         try:
+            target.parent.mkdir(parents=True, exist_ok=True)
             client.retrieve(req, target)
         except Exception as e:
             if not had_cache:

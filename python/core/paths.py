@@ -6,9 +6,9 @@ PYTHON_ROOT = Path(__file__).resolve().parents[1]
 
 
 def data_dir(source="ecmwf"):
-    path = PYTHON_ROOT / "data" / source
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    # 只算路径不建目录：缓存查找是 glob 式的（目录不存在返回空），
+    # 真正落盘时由下载层 mkdir——离线/失效请求不会留下空目录
+    return PYTHON_ROOT / "data" / source
 
 
 def output_dir(source="ecmwf"):

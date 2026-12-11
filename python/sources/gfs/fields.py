@@ -20,7 +20,10 @@ GP_PER_DAGPM = 10.0
 G_PER_KG = 1000.0
 MM_PER_M = 1000.0
 
-PL_LEVELS = (925, 850, 700, 500, 200)    # 200 hPa 供高空急流产品使用
+# 气压层统一口径（EC/GFS 一致，用户拍板 2026-12-09）：十层 1000~100 hPa。
+# pgrb2 .idx 实测 2026-12-09：TMP/RH/UGRD/VGRD/VVEL 在 1~1000 mb 共 33 个
+# 等压面全有，此处取其中十层
+PL_LEVELS = (1000, 925, 850, 700, 600, 500, 400, 300, 200, 100)
 
 HOUR_FCST = "hour fcst"      # 匹配 "24 hour fcst"，不匹配 "18-24 hour ave fcst"
 ANY_FCST = "fcst"            # 单消息变量的宽松匹配：同时命中 "hour fcst" / "acc fcst"
@@ -218,8 +221,8 @@ register_field(FieldSpec(
 _ground("dpt", "DPT", "2 m above ground", HOUR_FCST,
         ("d2m", "dpt"), to_celsius, "°C", "2米露点")
 
-# 垂直速度：GRIB2 变量 VVEL，cfgrib 短名 w（负=上升）
-for _level in (500, 700):
+# 垂直速度：全气压层（GRIB2 变量 VVEL，cfgrib 短名 w，负=上升）；剖面图 ω 等值线数据源
+for _level in PL_LEVELS:
     _ground(f"w{_level}", "VVEL", f"{_level} mb", HOUR_FCST,
             ("w", "vvel"), None, "Pa/s", f"{_level} hPa 垂直速度")
 

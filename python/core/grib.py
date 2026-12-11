@@ -4,17 +4,25 @@
 放在 core 是因为它是「读文件 + 裁网格」，不含任何一家的请求语法或单位口径；
 取数、缓存、单位换算仍由各数据源适配器负责。
 """
+import threading
+
 import xarray as xr
+
+# eccodes 的模板定义是惰性加载，且 pip 轮子未开线程支持（ENABLE_THREADS）：
+# 多线程并发**首次**解码同一数据表示模板时（ECMWF/GFS 全部字段都是 CCSDS 的
+# template.7.42），定义加载互相竞争 → "no definitions found" / flex scanner
+# fatal 直接杀进程。下载保持多线程并发（网络才是瓶颈），解码在此串行化。
+DECODE_LOCK = threading.Lock()
 
 
 def pick_var(grib_path, names):
     """cfgrib 不暴露 shortName 时按 data_vars 变量名匹配。"""
     names = tuple(names)
-    with xr.open_dataset(grib_path, engine="cfgrib",
-                         backend_kwargs={"indexpath": ""}) as ds:
+    with DECODE_LOCK, xr.open_dataset(grib_path, engine="cfgrib",
+                                      backend_kwargs={"indexpath": ""}) as ds:
         for name, da in ds.data_vars.items():
             if name in names or da.attrs.get("shortName") in names:
-                return da.load()  # load 后文件句柄关闭仍可用
+                return da.load()  # load 后文件句柄关闭仍可用；load 在锁内完成解码
     raise KeyError(f"{names} not found in {grib_path}")
 
 
