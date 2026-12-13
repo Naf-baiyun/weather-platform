@@ -1,6 +1,6 @@
 package com.naf.core.utils;
 
-import com.naf.core.exception.PlotException;
+import com.naf.core.exception.PythonException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -33,10 +33,8 @@ public class PythonUtil {
      *
      * @param arg        传给脚本的参数（如 --capabilities 或 --request-file xxx.json）
      * @return 脚本完整输出
-     * @throws PlotException 进程失败（退出码非 0），message 带完整输出可直接排查
      */
-    public String exec(String arg) throws IOException, InterruptedException {
-        log.info("Python 脚本开始执行：{} {} {}", pythonExe, plotPath, arg);
+    public String exec(String arg) throws IOException, InterruptedException, PythonException {
         long start = System.currentTimeMillis();
 
         ProcessBuilder pb = new ProcessBuilder(pythonExe, plotPath, arg);
@@ -50,7 +48,7 @@ public class PythonUtil {
 
         if (code != 0) {
             log.error("Python 脚本执行失败：exitCode={}，耗时 {}ms，输出：{}", code, cost, output);
-            throw new PlotException("脚本失败: " + output);
+            throw new PythonException("脚本失败: " + output);
         }
         log.info("Python 脚本执行完成：exitCode=0，耗时 {}ms", cost);
         return output;

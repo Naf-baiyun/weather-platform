@@ -21,7 +21,7 @@ from .palettes import (CMA_PRECIP_COLORS, CAPE_COLORS, WIND10_STOPS,
                        PTYPE_COLORS, PTYPE_TICKLABELS, QDIV_VMIN, QDIV_VMAX,
                        QDIV_VALUES, QDIV_ANCHORS,
                        MSLP_VMIN, MSLP_VMAX, MSLP_CENTER, MSLP_VALUES, MSLP_ANCHORS,
-                       SNOW_COLD_COLORS, HZERO_VMIN, HZERO_VMAX,
+                       SNOW_COLD_COLORS, SNOWFALL_COLORS, HZERO_VMIN, HZERO_VMAX,
                        HZERO_VALUES, HZERO_ANCHORS,
                        DBZ_COLORS, OMEGA_VMIN, OMEGA_VMAX,
                        OMEGA_VALUES, OMEGA_ANCHORS,
@@ -102,11 +102,11 @@ PTYPE_TICKS = np.array([0, 1, 2, 3, 4], dtype=float)
 FLUX_LEVELS = np.arange(0, 31, 1, dtype=float)
 FLUX_TICKS = np.arange(5, 31, 5, dtype=float)
 
-# 降雪/积雪档位（mm 水当量）：24h 用中央气象台降雪分级（小雪/中雪/大雪/暴雪溢出）
-SNOW_ACCUM_LEVELS = np.array([0.1, 2.5, 5, 10], dtype=float)
-# 3h 时段降雪与积雪深度：无国标分级，按量级分档；暴雪/深雪为溢出色
-SNOW_INTERVAL_LEVELS = np.array([0.1, 1, 2.5, 5, 10], dtype=float)
-SNOW_DEPTH_LEVELS = np.array([1, 5, 10, 20, 50], dtype=float)
+# 降雪/积雪档位（mm 水当量）：24h 用中央气象台降雪分级并加密（0.5/1 mm 与
+# 15/20/30 mm）；3h 与雪深同步加细，特大暴雪/极深积雪为溢出色
+SNOW_ACCUM_LEVELS = np.array([0.1, 0.5, 1, 2.5, 5, 10, 15, 20, 30], dtype=float)
+SNOW_INTERVAL_LEVELS = np.array([0.1, 0.25, 0.5, 1, 2, 4, 8], dtype=float)
+SNOW_DEPTH_LEVELS = np.array([0.2, 0.5, 1, 2, 5, 10, 20, 30, 50], dtype=float)
 
 # 0°C 层高度（冻结高度，m）：0~5000 m 每 250 m 一档，色标每 500 m 标数
 HZERO_LEVELS = np.arange(HZERO_VMIN, HZERO_VMAX + 1, 250, dtype=float)
@@ -208,11 +208,11 @@ def _register_rebuilders():
     register_cmap_rebuilder("gust_fill", wind10)
     register_cmap_rebuilder("ptype_fill", _disc_builder("ptype", PTYPE_LEVELS))
     register_cmap_rebuilder("snow_accum_fill", _disc_builder(
-        "snow_accum", SNOW_ACCUM_LEVELS, over=SNOW_COLD_COLORS[-1]))
+        "snow_accum", SNOW_ACCUM_LEVELS, over=SNOWFALL_COLORS[-1]))
     register_cmap_rebuilder("snow_interval_fill", _disc_builder(
-        "snow_interval", SNOW_INTERVAL_LEVELS, over=SNOW_COLD_COLORS[-1]))
+        "snow_interval", SNOW_INTERVAL_LEVELS, over=SNOWFALL_COLORS[-1]))
     register_cmap_rebuilder("snow_depth_fill", _disc_builder(
-        "snow_depth", SNOW_DEPTH_LEVELS, over=SNOW_COLD_COLORS[-1]))
+        "snow_depth", SNOW_DEPTH_LEVELS, over=SNOWFALL_COLORS[-1]))
     register_cmap_rebuilder("cin_fill", _disc_builder("cin", CIN_LEVELS))
     register_cmap_rebuilder("hzero_fill", _grad_builder(
         "hzero_height", HZERO_VALUES, HZERO_VMIN, HZERO_VMAX))
@@ -432,15 +432,15 @@ def _build_templates():
             colorbar_label="降水相态",
             colorbar_ticks=PTYPE_TICKS, colorbar_ticklabels=PTYPE_TICKLABELS,
             label="降水相态填色（雨/冻雨/冰粒/雪）"),
-        # ---------------------------------------------------------------- 雪：冷色离散填色（近白浅蓝 → 深蓝，末色作溢出）
+        # ---------------------------------------------------------------- 雪：粉暖离散填色（灰 → 白 → 粉，末色作溢出）
         "snow_accum_fill": LayerSpec(
             name="snow_accum_fill", field="sf", kind="contourf",
             levels=SNOW_ACCUM_LEVELS,
             cmap=_discrete("snow_accum", SNOW_ACCUM_LEVELS,
-                           SNOW_COLD_COLORS[:len(SNOW_ACCUM_LEVELS) - 1],
-                           over=SNOW_COLD_COLORS[-1]),
-            palette="snow",
-            colors=list(SNOW_COLD_COLORS[:len(SNOW_ACCUM_LEVELS) - 1]),
+                           SNOWFALL_COLORS[:len(SNOW_ACCUM_LEVELS) - 1],
+                           over=SNOWFALL_COLORS[-1]),
+            palette="snowfall",
+            colors=list(SNOWFALL_COLORS[:len(SNOW_ACCUM_LEVELS) - 1]),
             extend="max", alpha=0.92, zorder=1, colorbar=True,
             colorbar_label="降雪量（mm 水当量）",
             colorbar_ticks=SNOW_ACCUM_LEVELS,
@@ -449,26 +449,26 @@ def _build_templates():
             name="snow_interval_fill", field="sf_interval", kind="contourf",
             levels=SNOW_INTERVAL_LEVELS,
             cmap=_discrete("snow_interval", SNOW_INTERVAL_LEVELS,
-                           SNOW_COLD_COLORS[:len(SNOW_INTERVAL_LEVELS) - 1],
-                           over=SNOW_COLD_COLORS[-1]),
-            palette="snow",
-            colors=list(SNOW_COLD_COLORS[:len(SNOW_INTERVAL_LEVELS) - 1]),
+                           SNOWFALL_COLORS[:len(SNOW_INTERVAL_LEVELS) - 1],
+                           over=SNOWFALL_COLORS[-1]),
+            palette="snowfall",
+            colors=list(SNOWFALL_COLORS[:len(SNOW_INTERVAL_LEVELS) - 1]),
             extend="max", alpha=0.92, zorder=1, colorbar=True,
             colorbar_label="时段降雪量（mm 水当量）",
             colorbar_ticks=SNOW_INTERVAL_LEVELS,
-            label="时段降雪量填色（冷色阶）"),
+            label="时段降雪量填色（粉暖色阶）"),
         "snow_depth_fill": LayerSpec(
             name="snow_depth_fill", field="sd", kind="contourf",
             levels=SNOW_DEPTH_LEVELS,
             cmap=_discrete("snow_depth", SNOW_DEPTH_LEVELS,
-                           SNOW_COLD_COLORS[:len(SNOW_DEPTH_LEVELS) - 1],
-                           over=SNOW_COLD_COLORS[-1]),
-            palette="snow",
-            colors=list(SNOW_COLD_COLORS[:len(SNOW_DEPTH_LEVELS) - 1]),
+                           SNOWFALL_COLORS[:len(SNOW_DEPTH_LEVELS) - 1],
+                           over=SNOWFALL_COLORS[-1]),
+            palette="snowfall",
+            colors=list(SNOWFALL_COLORS[:len(SNOW_DEPTH_LEVELS) - 1]),
             extend="max", alpha=0.92, zorder=1, colorbar=True,
             colorbar_label="积雪深度（mm）",
             colorbar_ticks=SNOW_DEPTH_LEVELS,
-            label="积雪深度填色（冷色阶）"),
+            label="积雪深度填色（粉暖色阶）"),
         # 0°C 层高度（冻结高度）：由气压层温度/高度插值派生（shared.derive）
         "hzero_fill": LayerSpec(
             name="hzero_fill", field="hzero", kind="contourf",

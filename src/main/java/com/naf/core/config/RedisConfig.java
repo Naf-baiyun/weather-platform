@@ -1,3 +1,4 @@
+/*
 package com.naf.core.config;
 
 import org.springframework.context.annotation.Bean;
@@ -7,12 +8,14 @@ import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSeriali
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 import org.springframework.stereotype.Component;
 
+*/
 /**
  * @Author: 楷宁
  * @CreateTime: 2026-12-06 下午3:22
  * @Description: redis配置
  * @Version: 1.0
- */
+ *//*
+
 @Component
 public class RedisConfig {
     @Bean
@@ -36,3 +39,4 @@ public class RedisConfig {
         return template;
     }
 }
+*/

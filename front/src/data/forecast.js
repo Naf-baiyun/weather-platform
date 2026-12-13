@@ -49,8 +49,8 @@ export const productGroups = {
       products: [
         p('rain_3h', '最近3小时降水', 'precip', '累积量差分，短时强降水分析'),
         p('rain_accum', '累积降水', 'precip', '起报至时效的累积降水'),
-        p('snow_3h', '最近3小时降雪量', 'snow', '雪水当量差分'),
-        p('snow_accum', '累积降雪', 'snow', '起报至时效的累积降雪'),
+        p('snow_3h', '最近3小时降雪量', 'snowfall', '雪水当量差分'),
+        p('snow_accum', '累积降雪', 'snowfall', '起报至时效的累积降雪'),
         p('ptype', '降水相态', 'phase', '雨 / 冻雨 / 冰粒 / 雪分类填色'),
       ],
     },
@@ -101,9 +101,9 @@ export const productGroups = {
       products: [
         p('rain24', '24小时累积降水', 'precip', 'APCP 时段累积量'),
         p('rain6h', '最近6小时降水', 'precip', 'APCP 18-24h 时段量'),
-        p('snow_3h', '最近3小时降雪量', 'snow', 'WEASD 差分'),
-        p('snow_accum', '累积降雪', 'snow', '起报至时效的雪水当量'),
-        p('snow_depth', '积雪深度', 'snow', 'SNOD 真实深度口径'),
+        p('snow_3h', '最近3小时降雪量', 'snowfall', 'WEASD 差分'),
+        p('snow_accum', '累积降雪', 'snowfall', '起报至时效的雪水当量'),
+        p('snow_depth', '积雪深度', 'snowfall', 'SNOD 真实深度口径'),
         p('ptype', '降水相态', 'phase', '四类相态标识合成'),
       ],
     },
@@ -147,10 +147,10 @@ export const palettes = {
     colors: ['#f5f5f5', '#b8e0ff', '#66b8e8', '#4caf50', '#f3e04a', '#f39c2b', '#e74c3c', '#8e3b8e'],
     ticks: [0.1, 2, 5, 10, 25, 50, 100, 250],
   },
-  snow: {
+  snowfall: {
     unit: 'mm',
-    colors: ['#ffffff', '#e6f4ff', '#b8dcf5', '#7fb8e0', '#4a8bc2', '#275d94'],
-    ticks: [0.1, 1, 2.5, 5, 10, 20],
+    colors: ['#8a8f94', '#b8bcc2', '#dde0e4', '#ffffff', '#fce3ee', '#f9c2d8', '#f385b2', '#e0478e', '#b31e63'],
+    ticks: [0.1, 0.5, 1, 2.5, 5, 10, 15, 20, 30],
   },
   pressure: {
     unit: 'hPa',
