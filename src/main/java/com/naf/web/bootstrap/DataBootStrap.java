@@ -1,6 +1,5 @@
 package com.naf.web.bootstrap;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.naf.core.enums.PyCommandEnum;
 import com.naf.core.dto.Capabilities;
@@ -11,7 +10,6 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -28,9 +26,8 @@ public class DataBootStrap {
 
     private static final Logger log = LoggerFactory.getLogger(DataBootStrap.class);
 
-    /** 共享 mapper：忽略 Python 端新增字段，存取都用它。 */
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    @Resource
+    private ObjectMapper objectMapper;
 
     @Resource
     private PythonUtil pythonUtil;
@@ -55,9 +52,34 @@ public class DataBootStrap {
     private void initNwf() throws PythonException, IOException, InterruptedException {
         // 1. 调用接口拉取数值能力快照，自行解析
         String result = pythonUtil.exec(PyCommandEnum.CAPABILITIES.getName());
-        Capabilities capabilities = OBJECT_MAPPER.readValue(result, Capabilities.class);
+        Capabilities capabilities = objectMapper.readValue(result, Capabilities.class);
         // 2. 机构清单转 JSON 字符串存 Redis（StringRedisTemplate 只能存 String）
-        String json = OBJECT_MAPPER.writeValueAsString(capabilities.getSources());
+        String json = objectMapper.writeValueAsString(capabilities.getSources());
         stringRedisTemplate.opsForValue().set(RedisKeyEnum.MODELS.getKey(), json);
+
+        // 3. 区域清单
+        json = objectMapper.writeValueAsString(capabilities.getAreas());
+        stringRedisTemplate.opsForValue().set(RedisKeyEnum.AREAS.getKey(), json);
+        // 4. 产品清单
+        json = objectMapper.writeValueAsString(capabilities.getProducts());
+        stringRedisTemplate.opsForValue().set(RedisKeyEnum.PRODUCTS.getKey(), json);
+        // 5. 底图清单
+        json = objectMapper.writeValueAsString(capabilities.getBasemaps());
+        stringRedisTemplate.opsForValue().set(RedisKeyEnum.BASEMAPS.getKey(), json);
+        // 6. DPI 取值范围
+        json = objectMapper.writeValueAsString(capabilities.getDpi());
+        stringRedisTemplate.opsForValue().set(RedisKeyEnum.DPI.getKey(), json);
+        // 7. GIF 间隔取值范围
+        json = objectMapper.writeValueAsString(capabilities.getGifInterval());
+        stringRedisTemplate.opsForValue().set(RedisKeyEnum.GIF_INTERVAL.getKey(), json);
+        // 8. 集合成员数取值范围
+        json = objectMapper.writeValueAsString(capabilities.getMembers());
+        stringRedisTemplate.opsForValue().set(RedisKeyEnum.MEMBERS.getKey(), json);
+        // 9. 图类型清单
+        json = objectMapper.writeValueAsString(capabilities.getPlotTypes());
+        stringRedisTemplate.opsForValue().set(RedisKeyEnum.PLOT_TYPES.getKey(), json);
+        // 10. 流域清单
+        json = objectMapper.writeValueAsString(capabilities.getBasins());
+        stringRedisTemplate.opsForValue().set(RedisKeyEnum.BASINS.getKey(), json);
     }
 }

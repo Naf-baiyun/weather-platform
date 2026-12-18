@@ -7,7 +7,7 @@ import math
 
 from core import settings
 
-# 预设区域来自 config/settings.yaml；自定义区域走 bbox + customConfig.area。
+# 预设区域来自 config/runtime.json；自定义区域走 bbox + customConfig.area。
 AREAS = settings.areas()
 
 

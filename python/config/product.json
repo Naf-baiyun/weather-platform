@@ -1,0 +1,1082 @@
+{
+  "version": 1,
+  "ecmwf": [
+    {
+      "name": "cape",
+      "title": "最不稳定对流有效位能（MUCAPE）",
+      "layers": [
+        "cape_fill"
+      ]
+    },
+    {
+      "name": "dpt",
+      "title": "2米露点",
+      "layers": [
+        "dpt_fill"
+      ]
+    },
+    {
+      "name": "dt850",
+      "title": "850 hPa 24 小时变温",
+      "layers": [
+        "dt850_fill"
+      ]
+    },
+    {
+      "name": "gust",
+      "title": "10米阵风",
+      "layers": [
+        "gust_fill",
+        "uv10_barbs"
+      ],
+      "styles": {
+        "uv10_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "hzero",
+      "title": "0°C 层高度（冻结高度）",
+      "layers": [
+        "hzero_fill"
+      ]
+    },
+    {
+      "name": "omega500",
+      "title": "500 hPa 垂直速度",
+      "layers": [
+        "w500_fill"
+      ]
+    },
+    {
+      "name": "omega700",
+      "title": "700 hPa 垂直速度",
+      "layers": [
+        "w700_fill"
+      ]
+    },
+    {
+      "name": "ptype",
+      "title": "降水相态",
+      "layers": [
+        "ptype_fill"
+      ]
+    },
+    {
+      "name": "pwat",
+      "title": "整层可降水量",
+      "layers": [
+        "pwat_fill"
+      ]
+    },
+    {
+      "name": "qdiv700",
+      "title": "700 hPa 水汽通量散度",
+      "layers": [
+        "qdiv700_fill"
+      ]
+    },
+    {
+      "name": "qdiv850",
+      "title": "850 hPa 水汽通量散度",
+      "layers": [
+        "qdiv850_fill"
+      ]
+    },
+    {
+      "name": "qflux700",
+      "title": "700 hPa 水汽通量与水汽风",
+      "layers": [
+        "qflux700_fill",
+        "quv700_quiver"
+      ],
+      "styles": {
+        "quv700_quiver": {
+          "colors": "#1a1a1a"
+        }
+      }
+    },
+    {
+      "name": "qflux850",
+      "title": "850 hPa 水汽通量与水汽风",
+      "layers": [
+        "qflux850_fill",
+        "quv850_quiver"
+      ],
+      "styles": {
+        "quv850_quiver": {
+          "colors": "#1a1a1a"
+        }
+      }
+    },
+    {
+      "name": "qflux925",
+      "title": "925 hPa 水汽通量与水汽风",
+      "layers": [
+        "qflux925_fill",
+        "quv925_quiver"
+      ],
+      "styles": {
+        "quv925_quiver": {
+          "colors": "#1a1a1a"
+        }
+      }
+    },
+    {
+      "name": "rain_3h",
+      "title": "最近 3 小时降水量",
+      "layers": [
+        "tp_interval_fill"
+      ]
+    },
+    {
+      "name": "rain_accum",
+      "title": "累积降水（起报至预报时效）",
+      "layers": [
+        "tp_fill"
+      ]
+    },
+    {
+      "name": "rh500",
+      "title": "500 hPa 相对湿度与风",
+      "layers": [
+        "r500_fill",
+        "uv500_barbs"
+      ],
+      "styles": {
+        "uv500_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "rh700",
+      "title": "700 hPa 相对湿度与风",
+      "layers": [
+        "r700_fill",
+        "uv700_barbs"
+      ],
+      "styles": {
+        "uv700_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "rh850",
+      "title": "850 hPa 相对湿度与风",
+      "layers": [
+        "r850_fill",
+        "uv850_barbs"
+      ],
+      "styles": {
+        "uv850_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "rh925",
+      "title": "925 hPa 相对湿度与风",
+      "layers": [
+        "r925_fill",
+        "uv925_barbs"
+      ],
+      "styles": {
+        "uv925_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "shear06",
+      "title": "深层风切变（0-6 km）",
+      "layers": [
+        "shear06_fill"
+      ]
+    },
+    {
+      "name": "shum200",
+      "title": "200 hPa 比湿与风",
+      "layers": [
+        "q200_fill",
+        "uv200_barbs"
+      ],
+      "styles": {
+        "uv200_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "shum500",
+      "title": "500 hPa 比湿与风",
+      "layers": [
+        "q500_fill",
+        "uv500_barbs"
+      ],
+      "styles": {
+        "uv500_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "shum700",
+      "title": "700 hPa 比湿与风",
+      "layers": [
+        "q700_fill",
+        "uv700_barbs"
+      ],
+      "styles": {
+        "uv700_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "shum850",
+      "title": "850 hPa 比湿与风",
+      "layers": [
+        "q850_fill",
+        "uv850_barbs"
+      ],
+      "styles": {
+        "uv850_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "shum925",
+      "title": "925 hPa 比湿与风",
+      "layers": [
+        "q925_fill",
+        "uv925_barbs"
+      ],
+      "styles": {
+        "uv925_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "snow_3h",
+      "title": "最近 3 小时降雪量",
+      "layers": [
+        "snow_interval_fill"
+      ]
+    },
+    {
+      "name": "snow_accum",
+      "title": "累积降雪（起报至预报时效）",
+      "layers": [
+        "snow_accum_fill"
+      ]
+    },
+    {
+      "name": "snow_depth",
+      "title": "积雪深度",
+      "layers": [
+        "snow_depth_fill"
+      ]
+    },
+    {
+      "name": "sp",
+      "title": "海平面气压",
+      "layers": [
+        "msl_fill",
+        "msl_gray_contour",
+        "msl_extrema",
+        "gh500_contour"
+      ],
+      "styles": {
+        "msl_gray_contour": {
+          "colors": "#666666"
+        },
+        "msl_extrema": {
+          "extrema_high_color": "#c0392b",
+          "extrema_low_color": "#2166ac"
+        }
+      }
+    },
+    {
+      "name": "t2m",
+      "title": "2米温度",
+      "layers": [
+        "t2m_fill",
+        "t2m_isotherm_major"
+      ],
+      "styles": {
+        "t2m_isotherm_major": {
+          "colors": "#8f8f8f"
+        }
+      }
+    },
+    {
+      "name": "tc_track",
+      "title": "热带气旋集合轨迹",
+      "layers": [
+        "tc_track"
+      ]
+    },
+    {
+      "name": "wind10",
+      "title": "10米风场与海平面气压",
+      "layers": [
+        "wspd10_fill",
+        "msl_contour",
+        "uv10_barbs"
+      ],
+      "styles": {
+        "msl_contour": {
+          "colors": "#000000"
+        },
+        "uv10_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind10_rain",
+      "title": "海平面气压与短时降水",
+      "layers": [
+        "msl_contour",
+        "tp_interval_fill",
+        "uv10_barbs"
+      ],
+      "styles": {
+        "msl_contour": {
+          "colors": "#000000"
+        },
+        "uv10_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind200",
+      "title": "200 hPa 风场与高度场",
+      "layers": [
+        "wspd200_fill",
+        "gh200_contour",
+        "uv200_barbs"
+      ],
+      "styles": {
+        "uv200_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind200_rain",
+      "title": "200 hPa 高度场与短时降水",
+      "layers": [
+        "gh200_contour",
+        "tp_interval_fill",
+        "uv200_barbs"
+      ],
+      "styles": {
+        "uv200_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind500",
+      "title": "500 hPa 风场与高度场",
+      "layers": [
+        "wspd500_fill",
+        "gh500_contour",
+        "uv500_barbs"
+      ],
+      "styles": {
+        "uv500_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind500_rain",
+      "title": "500 hPa 高度场与短时降水",
+      "layers": [
+        "gh500_contour",
+        "tp_interval_fill",
+        "uv500_barbs"
+      ],
+      "styles": {
+        "uv500_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind700",
+      "title": "700 hPa 风场与高度场",
+      "layers": [
+        "wspd700_fill",
+        "gh700_contour",
+        "uv700_barbs"
+      ],
+      "styles": {
+        "gh700_contour": {
+          "colors": "#5a5a5a"
+        },
+        "uv700_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind700_rain",
+      "title": "700 hPa 高度场与短时降水",
+      "layers": [
+        "gh700_contour",
+        "tp_interval_fill",
+        "uv700_barbs"
+      ],
+      "styles": {
+        "gh700_contour": {
+          "colors": "#5a5a5a"
+        },
+        "uv700_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind850",
+      "title": "850 hPa 风场与高度场",
+      "layers": [
+        "wspd850_fill",
+        "gh850_contour",
+        "uv850_barbs"
+      ],
+      "styles": {
+        "gh850_contour": {
+          "colors": "#5a5a5a"
+        },
+        "uv850_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind850_rain",
+      "title": "850 hPa 高度场与短时降水",
+      "layers": [
+        "gh850_contour",
+        "tp_interval_fill",
+        "uv850_barbs"
+      ],
+      "styles": {
+        "gh850_contour": {
+          "colors": "#5a5a5a"
+        },
+        "uv850_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind925",
+      "title": "925 hPa 风场与高度场",
+      "layers": [
+        "wspd925_fill",
+        "gh925_contour",
+        "uv925_barbs"
+      ],
+      "styles": {
+        "gh925_contour": {
+          "colors": "#5a5a5a"
+        },
+        "uv925_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind925_rain",
+      "title": "925 hPa 高度场与短时降水",
+      "layers": [
+        "gh925_contour",
+        "tp_interval_fill",
+        "uv925_barbs"
+      ],
+      "styles": {
+        "gh925_contour": {
+          "colors": "#5a5a5a"
+        },
+        "uv925_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    }
+  ],
+  "gfs": [
+    {
+      "name": "cape",
+      "title": "对流有效位能",
+      "layers": [
+        "cape_fill"
+      ]
+    },
+    {
+      "name": "cin",
+      "title": "对流抑制 CIN",
+      "layers": [
+        "cin_fill"
+      ]
+    },
+    {
+      "name": "dpt",
+      "title": "2米露点",
+      "layers": [
+        "dpt_fill"
+      ]
+    },
+    {
+      "name": "dt850",
+      "title": "850 hPa 24 小时变温",
+      "layers": [
+        "dt850_fill"
+      ]
+    },
+    {
+      "name": "gust",
+      "title": "10米阵风",
+      "layers": [
+        "gust_fill",
+        "uv10_barbs"
+      ],
+      "styles": {
+        "uv10_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "hlcy",
+      "title": "0-3 km 风暴相对螺旋度",
+      "layers": [
+        "hlcy_fill"
+      ]
+    },
+    {
+      "name": "hzero",
+      "title": "0°C 层高度（冻结高度）",
+      "layers": [
+        "hzero_fill"
+      ]
+    },
+    {
+      "name": "lftx",
+      "title": "最佳抬升指数",
+      "layers": [
+        "lftx_fill"
+      ]
+    },
+    {
+      "name": "msl",
+      "title": "海平面气压",
+      "layers": [
+        "msl_contour"
+      ],
+      "styles": {
+        "msl_contour": {
+          "colors": "#000000"
+        }
+      }
+    },
+    {
+      "name": "omega500",
+      "title": "500 hPa 垂直速度",
+      "layers": [
+        "w500_fill"
+      ]
+    },
+    {
+      "name": "omega700",
+      "title": "700 hPa 垂直速度",
+      "layers": [
+        "w700_fill"
+      ]
+    },
+    {
+      "name": "ptype",
+      "title": "降水相态",
+      "layers": [
+        "ptype_fill"
+      ]
+    },
+    {
+      "name": "ptype_rate",
+      "title": "降水相态×6h平均雨强",
+      "layers": [
+        "ptype_rate_fill",
+        "msl_contour",
+        "msl_extrema"
+      ],
+      "styles": {
+        "msl_contour": {
+          "colors": "#000000"
+        },
+        "msl_extrema": {
+          "extrema_high_color": "#c0392b",
+          "extrema_low_color": "#2166ac"
+        }
+      }
+    },
+    {
+      "name": "pwat",
+      "title": "整层可降水量",
+      "layers": [
+        "pwat_fill"
+      ]
+    },
+    {
+      "name": "qdiv700",
+      "title": "700 hPa 水汽通量散度",
+      "layers": [
+        "qdiv700_fill"
+      ]
+    },
+    {
+      "name": "qdiv850",
+      "title": "850 hPa 水汽通量散度",
+      "layers": [
+        "qdiv850_fill"
+      ]
+    },
+    {
+      "name": "qflux700",
+      "title": "700 hPa 水汽通量与水汽风",
+      "layers": [
+        "qflux700_fill",
+        "quv700_quiver"
+      ],
+      "styles": {
+        "quv700_quiver": {
+          "colors": "#1a1a1a"
+        }
+      }
+    },
+    {
+      "name": "qflux850",
+      "title": "850 hPa 水汽通量与水汽风",
+      "layers": [
+        "qflux850_fill",
+        "quv850_quiver"
+      ],
+      "styles": {
+        "quv850_quiver": {
+          "colors": "#1a1a1a"
+        }
+      }
+    },
+    {
+      "name": "qflux925",
+      "title": "925 hPa 水汽通量与水汽风",
+      "layers": [
+        "qflux925_fill",
+        "quv925_quiver"
+      ],
+      "styles": {
+        "quv925_quiver": {
+          "colors": "#1a1a1a"
+        }
+      }
+    },
+    {
+      "name": "rain24",
+      "title": "24小时累积降水",
+      "layers": [
+        "tp_fill"
+      ]
+    },
+    {
+      "name": "rain6h",
+      "title": "最近6小时降水",
+      "layers": [
+        "tp_interval_fill"
+      ]
+    },
+    {
+      "name": "refc",
+      "title": "组合反射率",
+      "layers": [
+        "refc_fill"
+      ]
+    },
+    {
+      "name": "rh500",
+      "title": "500 hPa 相对湿度与风",
+      "layers": [
+        "r500_fill",
+        "uv500_barbs"
+      ],
+      "styles": {
+        "uv500_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "rh700",
+      "title": "700 hPa 相对湿度与风",
+      "layers": [
+        "r700_fill",
+        "uv700_barbs"
+      ],
+      "styles": {
+        "uv700_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "rh850",
+      "title": "850 hPa 相对湿度与风",
+      "layers": [
+        "r850_fill",
+        "uv850_barbs"
+      ],
+      "styles": {
+        "uv850_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "rh925",
+      "title": "925 hPa 相对湿度与风",
+      "layers": [
+        "r925_fill",
+        "uv925_barbs"
+      ],
+      "styles": {
+        "uv925_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "shear06",
+      "title": "深层风切变（0-6 km）",
+      "layers": [
+        "shear06_fill"
+      ]
+    },
+    {
+      "name": "shum200",
+      "title": "200 hPa 比湿与风",
+      "layers": [
+        "q200_fill",
+        "uv200_barbs"
+      ],
+      "styles": {
+        "uv200_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "shum500",
+      "title": "500 hPa 比湿与风",
+      "layers": [
+        "q500_fill",
+        "uv500_barbs"
+      ],
+      "styles": {
+        "uv500_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "shum700",
+      "title": "700 hPa 比湿与风",
+      "layers": [
+        "q700_fill",
+        "uv700_barbs"
+      ],
+      "styles": {
+        "uv700_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "shum850",
+      "title": "850 hPa 比湿与风",
+      "layers": [
+        "q850_fill",
+        "uv850_barbs"
+      ],
+      "styles": {
+        "uv850_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "shum925",
+      "title": "925 hPa 比湿与风",
+      "layers": [
+        "q925_fill",
+        "uv925_barbs"
+      ],
+      "styles": {
+        "uv925_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "snow_3h",
+      "title": "最近 3 小时降雪量",
+      "layers": [
+        "snow_interval_fill"
+      ]
+    },
+    {
+      "name": "snow_accum",
+      "title": "累积降雪（起报至预报时效）",
+      "layers": [
+        "snow_accum_fill"
+      ]
+    },
+    {
+      "name": "snow_depth",
+      "title": "积雪深度",
+      "layers": [
+        "snow_depth_fill"
+      ]
+    },
+    {
+      "name": "sp",
+      "title": "海平面气压",
+      "layers": [
+        "msl_fill",
+        "msl_gray_contour",
+        "msl_extrema",
+        "gh500_contour"
+      ],
+      "styles": {
+        "msl_gray_contour": {
+          "colors": "#666666"
+        },
+        "msl_extrema": {
+          "extrema_high_color": "#c0392b",
+          "extrema_low_color": "#2166ac"
+        }
+      }
+    },
+    {
+      "name": "t2m",
+      "title": "2米温度",
+      "layers": [
+        "t2m_fill",
+        "t2m_isotherm_major"
+      ],
+      "styles": {
+        "t2m_isotherm_major": {
+          "colors": "#8f8f8f"
+        }
+      }
+    },
+    {
+      "name": "wind10",
+      "title": "10米风场与海平面气压",
+      "layers": [
+        "wspd10_fill",
+        "msl_contour",
+        "uv10_barbs"
+      ],
+      "styles": {
+        "msl_contour": {
+          "colors": "#000000"
+        },
+        "uv10_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind10_rain",
+      "title": "海平面气压与短时降水",
+      "layers": [
+        "msl_contour",
+        "tp_interval_fill",
+        "uv10_barbs"
+      ],
+      "styles": {
+        "msl_contour": {
+          "colors": "#000000"
+        },
+        "uv10_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind200",
+      "title": "200 hPa 风场与高度场",
+      "layers": [
+        "wspd200_fill",
+        "gh200_contour",
+        "uv200_barbs"
+      ],
+      "styles": {
+        "uv200_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind200_rain",
+      "title": "200 hPa 高度场与短时降水",
+      "layers": [
+        "gh200_contour",
+        "tp_interval_fill",
+        "uv200_barbs"
+      ],
+      "styles": {
+        "uv200_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind500",
+      "title": "500 hPa 风场与高度场",
+      "layers": [
+        "wspd500_fill",
+        "gh500_contour",
+        "uv500_barbs"
+      ],
+      "styles": {
+        "uv500_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind500_rain",
+      "title": "500 hPa 高度场与短时降水",
+      "layers": [
+        "gh500_contour",
+        "tp_interval_fill",
+        "uv500_barbs"
+      ],
+      "styles": {
+        "uv500_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind700",
+      "title": "700 hPa 风场与高度场",
+      "layers": [
+        "wspd700_fill",
+        "gh700_contour",
+        "uv700_barbs"
+      ],
+      "styles": {
+        "gh700_contour": {
+          "colors": "#5a5a5a"
+        },
+        "uv700_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind700_rain",
+      "title": "700 hPa 高度场与短时降水",
+      "layers": [
+        "gh700_contour",
+        "tp_interval_fill",
+        "uv700_barbs"
+      ],
+      "styles": {
+        "gh700_contour": {
+          "colors": "#5a5a5a"
+        },
+        "uv700_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind850",
+      "title": "850 hPa 风场与高度场",
+      "layers": [
+        "wspd850_fill",
+        "gh850_contour",
+        "uv850_barbs"
+      ],
+      "styles": {
+        "gh850_contour": {
+          "colors": "#5a5a5a"
+        },
+        "uv850_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind850_rain",
+      "title": "850 hPa 高度场与短时降水",
+      "layers": [
+        "gh850_contour",
+        "tp_interval_fill",
+        "uv850_barbs"
+      ],
+      "styles": {
+        "gh850_contour": {
+          "colors": "#5a5a5a"
+        },
+        "uv850_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind925",
+      "title": "925 hPa 风场与高度场",
+      "layers": [
+        "wspd925_fill",
+        "gh925_contour",
+        "uv925_barbs"
+      ],
+      "styles": {
+        "gh925_contour": {
+          "colors": "#5a5a5a"
+        },
+        "uv925_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    },
+    {
+      "name": "wind925_rain",
+      "title": "925 hPa 高度场与短时降水",
+      "layers": [
+        "gh925_contour",
+        "tp_interval_fill",
+        "uv925_barbs"
+      ],
+      "styles": {
+        "gh925_contour": {
+          "colors": "#5a5a5a"
+        },
+        "uv925_barbs": {
+          "colors": "#3a3a3a"
+        }
+      }
+    }
+  ]
+}

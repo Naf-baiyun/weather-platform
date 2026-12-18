@@ -22,7 +22,7 @@ import java.util.Map;
  *         .gif(true).gifInterval(500));
  * }</pre>
  *
- * <p>产品名字规定：settings.json 的 products 是数组结构，{@code name} 为英文名
+ * <p>产品名字规定：product.json 的 products 是数组结构，{@code name} 为英文名
  * （请求引用与输出路径/文件名的唯一标识），{@code title} 为中文名（仅展示）。
  * 本类的 product/products/allProducts 一律传英文名。</p>
  */
@@ -30,7 +30,7 @@ public class PlotRequest {
 
     private String source;            // ecmwf / gfs，默认 ecmwf
     private List<String> elements;    // 要素 ID 列表，与 product/layers 互斥
-    private String product;           // 预置产品英文名（settings.json products 的 name，小写字母开头+数字/下划线）；中文名 title 仅展示，传中文不识别
+    private String product;           // 预置产品英文名（product.json 产品 的 name，小写字母开头+数字/下划线）；中文名 title 仅展示，传中文不识别
     private String layers;            // 自由叠图图层英文名，逗号分隔
     private List<String> products;    // 批量出图：产品英文名列表；与 allProducts 互斥，且与 product/layers/elements 互斥
     private Boolean allProducts;      // 批量出图：本源全部产品各画一遍；与 products 互斥，且与 product/layers/elements 互斥
@@ -55,7 +55,7 @@ public class PlotRequest {
     private Boolean noCache;          // 忽略缓存强制联网；与 offline 同用直接报错
     private String basin;             // 台风轨迹洋区过滤：w/e/l/s/p 逗号分隔或 all（仅 tc_track 用）
     private String mirror;            // ECMWF 镜像：azure / aws / ecmwf
-    private Map<String, Object> customConfig; // 运行时覆盖 {runtime, area:{name,cities}, style:{layers:{图层名:{字段:值}}}}，优先级高于 settings.json
+    private Map<String, Object> customConfig; // 运行时覆盖 {runtime, area:{name,cities}, style:{layers:{图层名:{字段:值}}}}，优先级高于 config 配置
     private Double figWidth;          // 画布宽（英寸）
     private Double figHeight;         // 画布高（英寸）
     private Double mapAspect;         // 地图宽高比
@@ -67,6 +67,7 @@ public class PlotRequest {
     private Map<String, Object> point; // 单站集合预报站点：{lat, lon, name}，出现即激活集合模式
     private String plotType;          // 集合图类型，目前仅 ensemble
     private Integer members;          // 集合成员数上限（2~50，默认 50）
+    private Boolean showValues;       // true=在填色图上按格点逐行叠加数值标注（Python 侧自动派生 values 图层）
 
     public PlotRequest source(String v) { this.source = v; return this; }
 
@@ -156,6 +157,8 @@ public class PlotRequest {
 
     public PlotRequest members(Integer v) { this.members = v; return this; }
 
+    public PlotRequest showValues(Boolean v) { this.showValues = v; return this; }
+
     /**
      * 转成 Python 端 `--request` 接受的 Map：只保留非空字段。
      * steps 与 stepRange 互斥、bbox 四值齐全才输出——规则由 Python 端统一校验，
@@ -205,6 +208,7 @@ public class PlotRequest {
         putIfNotNull(map, "point", point);
         putIfNotNull(map, "plotType", plotType);
         putIfNotNull(map, "members", members);
+        putIfNotNull(map, "show_values", showValues);
         return map;
     }
 

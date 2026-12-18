@@ -302,18 +302,18 @@ def _build_templates():
         # 填色面上按格点逐行铺数值；value_stride=0 自动抽稀，颜色走 colors
         "t2m_values": LayerSpec(
             name="t2m_values", field="t2m", kind="values",
-            value_stride=0, value_fmt="%.0f", colors="#1a1a1a",
-            fontsize=6.5, zorder=10,
+            value_stride=0, value_fmt="%.0f", colors="#666666",
+            fontsize=5.5, zorder=10,
             label="2米温度格点数值（逐行标注，与温度填色叠用）"),
         "t850_values": LayerSpec(
             name="t850_values", field="t850", kind="values",
-            value_stride=0, value_fmt="%.0f", colors="#1a1a1a",
-            fontsize=6.5, zorder=10,
+            value_stride=0, value_fmt="%.0f", colors="#666666",
+            fontsize=5.5, zorder=10,
             label="850 hPa 温度格点数值（逐行标注，与温度填色叠用）"),
         "msl_values": LayerSpec(
             name="msl_values", field="msl", kind="values",
-            value_stride=0, value_fmt="%.0f", colors="#1a1a1a",
-            fontsize=6.5, zorder=10,
+            value_stride=0, value_fmt="%.0f", colors="#666666",
+            fontsize=5.5, zorder=10,
             label="海平面气压格点数值（逐行标注，与气压填色叠用）"),
         "cape_fill": LayerSpec(
             name="cape_fill", field="mucape", kind="contourf",
@@ -730,7 +730,7 @@ COMMON_LAYER_NAMES = frozenset((
     "dpt_fill", "w500_fill", "w700_fill", "shear06_fill",
     "cin_fill", "lftx_fill", "hlcy_fill", "refc_fill"))
 
-# 2 米温度图层组合（t2m 产品配方）已随产品定义迁入 config/settings.json 的
+# 2 米温度图层组合（t2m 产品配方）已随产品定义迁入 config/color.json / product.json 的
 # products 段；图层仍在此注册，配方与产品级配色一律在 JSON 里维护。
 
 

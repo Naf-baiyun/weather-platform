@@ -10,7 +10,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * 出图形态分层：map（数值预报地图图）/ ensemble（单站集合时序图）/
  * point_series（单站确定性时序图）。
  *
- * <p>两类 items 形状不同，由 {@link ProductSource} 内部区分：
+ * <p>两类 items 形状不同，{@link ProductSource} 保留原始 JSON：
  * map 层是产品对象，单站两层是要素 ID 字符串。</p>
  */
 public final class ProductLayer {

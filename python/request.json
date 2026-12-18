@@ -1,1 +1,36 @@
-{"source":"ecmwf","product":"t2m","init":"2026120418","step":24,"resol":"0p1","area":"china"}
+{
+  "source": "ecmwf",
+  "products": [
+  "wind925_rain", "wind850_rain", "wind700_rain", "wind500_rain",
+  "rh925", "rh850", "rh700", "rh500"
+],
+  "allProducts": false,
+  "showValues": true,
+  "stepRange": {"start": 24, "end": 144, "interval": 3},
+  "init": "2026121318",
+  "area": "china",
+  "bbox": null,
+  "resol": "0p1",
+  "mirror": "azure",
+  "offline": false,
+  "refresh": false,
+  "noCache": false,
+  "basemap": "10m",
+  "dpi": 150,
+  "provinces": true,
+  "cities": false,
+  "basin": "w",
+  "figWidth": null,
+  "figHeight": null,
+  "mapAspect": null,
+  "equalAspect": false,
+  "standardMap": null,
+  "strictBasemap": false,
+  "title": null,
+  "gif": false,
+  "gifInterval": 600,
+  "point": null,
+  "plotType": null,
+  "members": null,
+  "customConfig": {}
+}

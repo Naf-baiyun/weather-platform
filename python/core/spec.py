@@ -91,7 +91,7 @@ class LayerSpec:
 class ProductSpec:
     """产品 = 有序图层名列表，单要素产品就是只有一个图层的配方。
 
-    elements 记录 settings.json 里的原始要素清单（layers 显式清单型为空），
+    elements 记录 product.json 里的原始要素清单（layers 显式清单型为空），
     仅供 --describe 回显，渲染只认 layers。
     """
     name: str
@@ -171,7 +171,7 @@ def activate(name):
 
     不能用 `clear_registry() + import_module()` 反复加载：Python 会缓存已导入的
     模块，第二次不会再执行注册语句，结果是空表。这里改成保存/恢复快照。
-    产品定义来自 settings.json 的 products 段（唯一来源），在源包导入完成后注册，
+    产品定义来自 product.json 的 products 段（唯一来源），在源包导入完成后注册，
     快照里自然包含 JSON 产品。
     """
     global _ACTIVE_SOURCE
@@ -245,7 +245,7 @@ def cmap_rebuilder(layer_name):
 
 
 def apply_style(layer, product=None):
-    """按 settings.json 全局/产品级 + 请求覆盖生成新 LayerSpec；不改注册表里的原对象。
+    """按 product.json 产品级 + 请求覆盖生成新 LayerSpec；不改注册表里的原对象。
 
     只允许改颜色等非刻度样式字段；刻度（levels / colorbar_ticks）、图层身份、
     取数结构不开放覆盖，避免改到业务口径或偷换字段。
@@ -280,7 +280,7 @@ def apply_style(layer, product=None):
 
 
 def register_settings_products(source):
-    """把 settings.json 的 products.<source> 注册进 PRODUCTS；activate() 导入源包后调用。
+    """把 product.json 的 products.<source> 注册进 PRODUCTS；activate() 导入源包后调用。
 
     layers 型（显式图层清单）先注册；elements 型（要素组合，可引用产品/图层/字段）
     按不动点解析——每轮至少注册一个、引用全部可解析为止，引用悬空（如指向已删除

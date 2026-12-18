@@ -70,17 +70,17 @@ def bjt_line(meta):
 # 插值距离过长填色面显软；12 英寸约 6.4px/格点，观感更紧实（对齐 TT 的
 # 4~5px/格点量级）。需要更大输出时用 --figwidth 显式传参。
 DEFAULT_FIGSIZE = (12.0, 11.5)
-# 地图框宽高比兜底值：plot.py 已按区域经纬跨度自动推导（方形经纬度等比例，
-# 中国区 70x40=1.75），此兜底仅覆盖未经推导的调用路径
+# 地图框宽高比兜底值：plot.py 已按区域跨度 × cos(中纬) 自动推导地面距离比，
+# 此兜底仅覆盖未经推导的调用路径
 DEFAULT_MAP_ASPECT = 1.75
 
 
 def new_map(area, dpi=150, figsize=None, equal_aspect=False, map_aspect=None):
     """地图框按 map_aspect 铺满画布；equal_aspect=True 时恢复严格等比例。
 
-    map_aspect 是地图框的「宽/高」：plot.py 缺省按区域经纬跨度自动推导
-    （方形经纬度等比例，如中国区 70°x40°=1.75、东亚 51°x40°=1.275），
-    保证不同区域都不被拉伸压扁；显式传参可覆盖，None 用 DEFAULT_MAP_ASPECT 兜底。
+    map_aspect 是地图框的「宽/高」：plot.py 缺省按区域跨度 × cos(中纬)
+    推导地面距离比，保证中高纬区域的省界/国界不被横向拉扁；显式传参可覆盖，
+    None 用 DEFAULT_MAP_ASPECT 兜底。
     """
     proj = ccrs.PlateCarree()
     width, height = figsize or DEFAULT_FIGSIZE
@@ -347,7 +347,7 @@ def _draw_values(ax, proj, layer, data, names):
     """网格数值标注（TT 格点图画法）：填色面上按格点逐行铺数值。
 
     stride=1 每个格点都标；0=自动抽稀——按每轴约 40 个数值取整步长，
-    行列保持对齐。文字描白边，深浅色带上都可读；缺测格点跳过。
+    行列保持对齐。细灰字、极细同色描边，尽量不抢眼；缺测格点跳过。
     """
     x, y, v = _grid(data[names[0]], layer.name)
     stride = layer.value_stride
@@ -368,10 +368,9 @@ def _draw_values(ax, proj, layer, data, names):
                           transform=proj, ha="center", va="center",
                           fontsize=layer.fontsize, color=color,
                           zorder=layer.zorder)
-            # 同色细描边模拟轻加粗：中文字体只有常规/两级粗细，fontweight
-            # medium 会回落成常规；描边加粗量级更细且对任何字体都生效
+            # 极细同色描边：只补一点笔画连续性，不再模拟加粗（数字太抢眼）
             txt.set_path_effects([
-                patheffects.withStroke(linewidth=0.7, foreground=color)])
+                patheffects.withStroke(linewidth=0.25, foreground=color)])
     print(f"[values] {layer.name}: {count} 个格点数值（stride={stride}）")
     return None
 

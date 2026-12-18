@@ -34,3 +34,7 @@ target/
 # 模式数据与绘图输出不入库
 weather-platform-springboot/python/data/
 weather-platform-springboot/python/output/
+
+# Local tooling & runtime logs
+.workbuddy/
+logs/

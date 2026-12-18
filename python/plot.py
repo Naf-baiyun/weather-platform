@@ -21,6 +21,7 @@ import re
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -46,6 +47,8 @@ REQUEST_FIELDS = frozenset({
     "title", "offline", "refresh", "no_cache", "fig_width", "fig_height", "equal_aspect",
     "map_aspect", "standard_map", "strict_basemap",
     "point", "plot_type", "members",     # 单站集合预报（enfo）
+    "show_values",                       # 填色图逐行格点数值标注
+    "preview",                           # 预览出图：写到隔离目录，不改正式图
 })
 
 
@@ -63,7 +66,7 @@ def build_parser():
     if area_default not in areas.AREAS:
         area_default = "china"
     parser.add_argument("--source", choices=SOURCES, default="ecmwf", help="数据源")
-    parser.add_argument("--product", help="产品 ID（settings.json products 段），见 --describe")
+    parser.add_argument("--product", help="产品 ID（product.json 产品），见 --describe")
     parser.add_argument("--elements", help="要素 ID，逗号分隔；1~N 个，多个按顺序叠加")
     parser.add_argument("--request", help="完整请求 JSON 字符串")
     parser.add_argument("--request-file", help="完整请求 JSON 文件路径（UTF-8，推荐）")
@@ -72,8 +75,10 @@ def build_parser():
     parser.add_argument("--capabilities", action="store_true",
                         help="输出精简能力快照（数据源/分辨率/区域/产品/参数默认值），stdout 即纯压缩 JSON")
     parser.add_argument("--all-products", action="store_true",
-                        help="批量出图：把 settings.json 里本源全部产品各画一遍")
+                        help="批量出图：把 product.json 里本源全部产品各画一遍")
     parser.add_argument("--products", help="批量出图：逗号分隔的产品名（--all-products 的子集）")
+    parser.add_argument("--save-settings", action="store_true",
+                        help="保存配色/产品行为到 color.json / product.json（配 --request-file 传 patch）")
     parser.add_argument("--step", type=int, default=int(settings.runtime("step", 24)),
                         help="预报时效（小时）")
     parser.add_argument("--area", choices=areas.AREAS.keys(), default=area_default)
@@ -129,7 +134,7 @@ def load_request(args):
         return normalize_request(json.loads(text.lstrip("\ufeff")))
     except json.JSONDecodeError:
         pass
-    # JSON5 回退：请求文件允许 // 注释与尾逗号（与 config/settings.json 同款宽容度）
+    # JSON5 回退：请求文件允许 // 注释与尾逗号（与旧配置同款宽容度）
     try:
         import json5
     except ImportError:
@@ -174,6 +179,22 @@ def expand_steps(step=None, steps=None, step_range=None):
     return [step if step is not None else settings.runtime("step", 24)]
 
 
+def auto_map_aspect(area):
+    """按区域中心纬度校正的地面距离比推导地图框「宽/高」（PlateCarree）。
+
+    经度 1° 的实际长度随 cos(纬度) 收缩；只按经纬度数比出图会把中高纬
+    区域横向拉宽，省界/国界看起来扁。这里用区域中纬余弦校正，使地图框
+    比例等于地面距离比；极端区域只做安全钳制，避免画布比例失控。
+    """
+    lon0, lon1 = area["lon"]
+    lat0, lat1 = area["lat"]
+    lat_mid = 0.5 * (lat0 + lat1)
+    span_lon = max(abs(lon1 - lon0), 0.1)
+    span_lat = max(abs(lat1 - lat0), 0.1)
+    ratio = span_lon * math.cos(math.radians(lat_mid)) / span_lat
+    return max(0.3, min(6.0, ratio))
+
+
 def _cli_defaults():
     """已从 CLI 精简的参数在此补默认值（与旧版 --flag 默认一致）；请求 JSON 可覆盖。
 
@@ -194,6 +215,9 @@ def _cli_defaults():
         "offline": False, "refresh": False, "no_cache": False,
         "basin": settings.runtime("basin", "w"),
         "point": None, "plot_type": None, "members": None,
+        # None=未显式指定：跟随产品的 showValues；请求可显式 true/false 覆盖
+        "show_values": None,
+        "preview": False,
     }
 
 
@@ -205,9 +229,12 @@ def build_request(argv=None):
     settings.apply_request_overrides(payload.get("custom_config"))
     raw.update(settings.runtime_overrides())
     for key in ("offline", "refresh", "no_cache", "equal_aspect", "strict_basemap",
-                "all_products", "gif"):
+                "all_products", "gif", "show_values", "preview"):
         if key in payload:
             payload[key] = _as_bool(payload[key], key)
+    # 预览模式：出图写到隔离目录，避免覆盖正式图/污染时效小圈状态
+    # 注意此处 raw 尚未 update payload（在 normalize 段之后），要读 payload
+    paths.set_preview(bool(payload.get("preview", raw.get("preview"))))
     if "provinces" in payload:
         raw["no_provinces"] = not _as_bool(payload["provinces"], "provinces")
     if "cities" in payload:
@@ -255,7 +282,8 @@ def build_request(argv=None):
     if "dpi" in payload:
         payload["dpi"] = _as_int(payload["dpi"], "dpi", minimum=50)
     for key in ("fig_width", "fig_height", "map_aspect"):
-        if key in payload:
+        # null 表示走默认/自动推导，不能丢进 float(None)
+        if key in payload and payload[key] is not None:
             try:
                 payload[key] = float(payload[key])
             except (TypeError, ValueError) as e:
@@ -319,8 +347,8 @@ def build_request(argv=None):
     for key in ("fig_width", "fig_height"):
         if raw[key] is not None and not 4 <= raw[key] <= 40:
             raise ValueError(f"{key} 需在 4~40 英寸之间，收到 {raw[key]}")
-    if raw["map_aspect"] is not None and not 0.8 <= raw["map_aspect"] <= 3.0:
-        raise ValueError(f"map_aspect 需在 0.8~3.0 之间，收到 {raw['map_aspect']}")
+    if raw["map_aspect"] is not None and not 0.3 <= raw["map_aspect"] <= 6.0:
+        raise ValueError(f"map_aspect 需在 0.3~6.0 之间，收到 {raw['map_aspect']}")
 
     raw["basin"] = str(raw["basin"] or "").lower().strip()
     if raw["basin"] and not re.fullmatch(r"[welpsa]+(,[welpsa]+)*|all", raw["basin"]):
@@ -380,7 +408,7 @@ def describe(args, adapter):
                          "desc": "预设区域；传 bbox 时它只提供 name/cities 等附加配置"},
                 "customConfig": {"type": "object",
                                  "desc": "可选覆盖：{runtime,area:{name,cities},style:{layers:{图层名:{字段:值}}}}；"
-                                         "优先级高于 config/settings.json"},
+                                         "优先级高于 config 配置"},
                 "resol": {"type": "string", "default": adapter.default_resol,
                           "desc": f"该源可用分辨率：{list(adapter.resols)}"},
                 "source": {"type": "string", "default": "ecmwf",
@@ -417,9 +445,12 @@ def describe(args, adapter):
                               "desc": f"画布高度（英寸）；默认 {DEFAULT_FIGSIZE[1]:g}"},
                 "equalAspect": {"type": "bool", "default": False,
                                 "desc": "true=严格等比例地理形状；false=按 mapAspect 展开"},
-                "mapAspect": {"type": "float", "default": None, "range": [0.8, 3.0],
-                              "desc": "地图框宽高比；缺省按区域经纬跨度自动推导"
-                                      "（方形经纬度等比例，中国区=1.75），显式传参覆盖"},
+                "mapAspect": {"type": "float", "default": None, "range": [0.3, 6.0],
+                              "desc": "地图框宽高比；null/不传=按区域跨度 × cos(中纬) "
+                                      "自动推导地面距离比，省界国界不变扁；显式传参覆盖"},
+                "showValues": {"type": "bool", "default": False,
+                               "desc": "true=在填色图上按格点逐行叠加数值标注（自动抽稀，"
+                                       "无需手动添加 values 图层）；无填色层时跳过"},
             },
         },
         "activeSource": args.source,
@@ -459,7 +490,7 @@ def describe(args, adapter):
 
 
 def _capability_products():
-    """当前激活源的产品能力清单：settings.json 全部产品 + 图层派生的色标族。"""
+    """当前激活源的产品能力清单：product.json 全部产品 + 图层派生的色标族。"""
     result = []
     for name, p in sorted(spec.PRODUCTS.items()):
         layers = [spec.LAYERS[l] for l in p.layers if l in spec.LAYERS]
@@ -482,7 +513,7 @@ def capabilities():
 
     products 按三类出图形态分层：map（数值预报地图图）、ensemble（单站集合
     时序图）、point_series（单站垂直时序剖面图）。机构/精度/区域/产品全部以
-    Python 端注册表与 settings.json 为准，Java 与前端不得再静态枚举。
+    Python 端注册表与 product.json 为准，Java 与前端不得再静态枚举。
     """
     map_sources = []
     ensemble_sources = []
@@ -548,14 +579,45 @@ def capabilities():
     }
 
 
+def _with_grid_values(layers, values_cfg=None):
+    """按唯一填色层派生 values 图层：复用 render._draw_values，不改渲染引擎。
+
+    values_cfg 为产品级 values 配置（color/fmt/stride/fontsize），只作用于派生层；
+    派发生在 apply_style 之前，派生层因此可被产品 styles 按图层名覆盖。
+    """
+    fills = [layer for layer in layers if layer.kind in spec.FILL_KINDS]
+    if not fills:
+        print("[warn] showValues: 无填色层，跳过数值标注")
+        return layers
+    fill = fills[0]   # validate_stack 已保证最多一个填色层
+    if len(spec.layer_fields(fill)) != 1:
+        raise ValueError(f"填色层 {fill.name} 不是单字段，无法自动加数值标注")
+    field = spec.layer_fields(fill)[0]
+    if any(layer.kind == "values" and spec.layer_fields(layer) == (field,)
+           for layer in layers):
+        return layers   # 产品已带同字段数值层，避免重复标注
+    cfg = values_cfg or {}
+    if not isinstance(cfg, dict):
+        raise ValueError("product.values 必须是对象")
+    return layers + [replace(
+        fill, name=f"{fill.name}__values", kind="values", fields=(),
+        colorbar=False, zorder=max(fill.zorder + 8, 10),
+        colors=cfg.get("color", "#666666"),
+        value_stride=cfg.get("stride", 0),
+        value_fmt=cfg.get("fmt", "%.0f"),
+        fontsize=cfg.get("fontsize", 5.5))]
+
+
 def resolve_layers(args):
     """返回 (图层列表, 中文标题主体, 组合 ID)；产品、要素、自由组合都只是图层列表。
 
     风格只有一套：不管走预置产品还是自由叠图，图层观感（颜色/透明度/旗长）
     都以 LayerSpec 注册的原风格为准，出图方式不改变观感。
     产品出图传产品名，apply_style 据此叠加产品级配色覆盖。
+    产品级 showValues/values 决定填色图是否逐行标数值；请求 showValues 可覆盖。
     """
     product_name = None
+    product_cfg = None
     if getattr(args, "elements", None):
         layers, title, combo = spec.resolve_elements(args.elements)
     elif args.layers:
@@ -574,8 +636,17 @@ def resolve_layers(args):
         product = spec.PRODUCTS[product_name]
         layers = spec.validate_stack([spec.LAYERS[n] for n in product.layers])
         title, combo = product.title, product_name
-    return [spec.apply_style(layer, product=product_name)
-            for layer in layers], title, combo
+        product_cfg = settings.product(spec.active_source(), product_name) or {}
+
+    # 先在原图层上派生 values 层，再统一 apply_style：
+    # 这样派生层（xxx_fill__values）也能被产品 styles 按图层名覆盖颜色/字号。
+    show_values = getattr(args, "show_values", None)
+    if show_values is None:
+        show_values = bool((product_cfg or {}).get("showValues", False))
+    if show_values:
+        layers = _with_grid_values(layers, (product_cfg or {}).get("values"))
+    layers = [spec.apply_style(layer, product=product_name) for layer in layers]
+    return layers, title, combo
 
 
 def _jsonify(value):
@@ -594,10 +665,16 @@ def layer_details():
 
     colors 为当前生效颜色（填色层=锚点/档位颜色数组；等值线/风羽=单色或分段数组）；
     levels 为只读刻度；editable=false 的填色层（内置色名色阶）不支持换色。
+    colorFields 列出可编辑的颜色字段名：colors 或 extrema_high_color/low_color；
+    extrema 层 colors=None，前端必须靠 colorFields 才知道要渲染两个色拾取器。
     """
     details = {}
     for name, layer in spec.LAYERS.items():
         fill = layer.kind in spec.FILL_KINDS
+        if layer.kind == "extrema":
+            color_fields = ["extrema_high_color", "extrema_low_color"]
+        else:
+            color_fields = ["colors"]
         details[name] = {
             "label": layer.label or name,
             "kind": layer.kind,
@@ -606,6 +683,9 @@ def layer_details():
             "palette": layer.palette or None,
             "editable": (spec.cmap_rebuilder(name) is not None) if fill else True,
             "colors": _jsonify(layer.colors),
+            "colorFields": color_fields,
+            "extremaHighColor": getattr(layer, "extrema_high_color", None),
+            "extremaLowColor": getattr(layer, "extrema_low_color", None),
             "levels": _jsonify(layer.levels),
             "colorbar": layer.colorbar,
             "minStep": spec.required_step([layer]),
@@ -614,12 +694,91 @@ def layer_details():
 
 
 def product_details():
-    """产品清单（--describe 的 products 段）：settings.json 全部产品，无内置/自定义之分。"""
-    return {
-        name: {"title": p.title, "layers": list(p.layers),
-               **({"elements": list(p.elements)} if p.elements else {})}
-        for name, p in sorted(spec.PRODUCTS.items())
-    }
+    """产品清单（--describe 的 products 段）：product.json 全部产品。"""
+    out = {}
+    for name, p in sorted(spec.PRODUCTS.items()):
+        raw = settings.product(spec.active_source(), name) or {}
+        entry = {"title": p.title, "layers": list(p.layers),
+                 **({"elements": list(p.elements)} if p.elements else {}),
+                 "styles": raw.get("styles") or {},
+                 "showValues": bool(raw.get("showValues", False)),
+                 "values": raw.get("values") or {},
+                 }
+        if "basin" in raw:
+            entry["basin"] = raw["basin"]
+        out[name] = entry
+    return out
+
+
+def save_settings(patch):
+    """按 patch 保存颜色/产品行为到 color.json / product.json。
+
+    patch: {"edits":[{"scope":"palette"|"layer"|"behavior", ...}], "resetIds":[...]}
+    校验全部通过后才写；任一失败抛异常，整批不落盘。
+    """
+    from matplotlib.colors import is_color_like
+
+    if not isinstance(patch, dict):
+        raise ValueError("保存请求必须是对象")
+    edits = patch.get("edits") or []
+    if not isinstance(edits, list) or not edits:
+        raise ValueError("edits 必须是非空数组")
+
+    # 先全部校验并归类，绝不边校验边写
+    palette_writes, layer_writes, behavior_writes = [], [], []
+    for i, edit in enumerate(edits):
+        if not isinstance(edit, dict):
+            raise ValueError(f"edits[{i}] 必须是对象")
+        scope = edit.get("scope")
+        if scope == "palette":
+            name = edit.get("name")
+            colors = edit.get("colors")
+            if not isinstance(name, str) or not name:
+                raise ValueError(f"edits[{i}] 色板名非法")
+            if not isinstance(colors, list) or not colors or not all(
+                    isinstance(c, str) and is_color_like(c) for c in colors):
+                raise ValueError(f"edits[{i}] 色板 {name} 颜色数组非法")
+            expected = (COLOR_ANCHORS or {}).get(name)
+            if expected and len(colors) != expected:
+                raise ValueError(
+                    f"色板 {name} 需要 {expected} 个颜色，收到 {len(colors)}")
+            palette_writes.append((name, colors))
+        elif scope == "layer":
+            source, product_name = edit.get("source"), edit.get("product")
+            layer_name, fields = edit.get("layer"), edit.get("fields")
+            if not all(isinstance(x, str) and x for x in (source, product_name, layer_name)):
+                raise ValueError(f"edits[{i}] layer 的 source/product/layer 必须非空")
+            if not isinstance(fields, dict) or not fields:
+                raise ValueError(f"edits[{i}] layer.fields 必须是非空对象")
+            for key, value in fields.items():
+                if key != "colors" and not key.endswith("_color"):
+                    raise ValueError(f"edits[{i}] 只允许颜色字段，收到 {key}")
+                values = value if isinstance(value, (list, tuple)) else (value,)
+                if not all(isinstance(v, str) and is_color_like(v) for v in values):
+                    raise ValueError(f"edits[{i}] 字段 {key} 含非法颜色 {value!r}")
+            layer_writes.append((source, product_name, layer_name, fields))
+        elif scope == "behavior":
+            source, product_name = edit.get("source"), edit.get("product")
+            field, value = edit.get("field"), edit.get("value")
+            if not all(isinstance(x, str) and x for x in (source, product_name, field or "")):
+                raise ValueError(f"edits[{i}] behavior 的 source/product/field 必须非空")
+            if field not in ("showValues", "values", "basin"):
+                raise ValueError(f"edits[{i}] 不支持的产品行为字段 {field}")
+            behavior_writes.append((source, product_name, field, value))
+        else:
+            raise ValueError(f"edits[{i}] 未知 scope={scope!r}")
+
+    for name, colors in palette_writes:
+        settings.save_palette(name, colors)
+    for source, product_name, layer_name, fields in layer_writes:
+        settings.save_product_style(source, product_name, layer_name, fields)
+    for source, product_name, field, value in behavior_writes:
+        settings.save_product_behavior(source, product_name, field, value)
+    return {"saved": len(edits)}
+
+
+# 色板锚点数：从各源注册图层收集（palette → 锚点颜色数），用于保存时校验颜色数
+COLOR_ANCHORS = {}
 
 
 def _basin_set(raw):
@@ -712,7 +871,11 @@ def run_plot(args, adapter):
     tc = next((v for v in data.values() if isinstance(v, spec.TrackCollection)), None)
     storm_ids = None
     if tc is not None:
-        basins = _basin_set(getattr(args, "basin", "w"))
+        # 洋区过滤：产品级 basin（product.json）优先，其次请求/runtime 默认
+        product_basin = None
+        if product_name:
+            product_basin = (settings.product(spec.active_source(), product_name) or {}).get("basin")
+        basins = _basin_set(product_basin or getattr(args, "basin", "w"))
         storms = tc.storms
         if basins:
             storms = tuple(s for s in storms if s.storm_id[-1:].upper() in basins)
@@ -738,12 +901,8 @@ def run_plot(args, adapter):
             area = {"lon": (min(p.lon for p in ref) - 5.0, max(p.lon for p in ref) + 5.0),
                     "lat": (min(p.lat for p in ref) - 5.0, max(p.lat for p in ref) + 5.0),
                     "name": f"热带气旋 {storm.storm_id}", "cities": None}
-            # 地图框宽高比按真实跨度 + 纬度余弦校正计算（cos φ = 纬圈收缩率），
-            # 否则沿用中国区默认 1.45 会把窄高视野的海岸线纵向拉伸
-            lat_mid = 0.5 * (area["lat"][0] + area["lat"][1])
-            map_aspect = max(1.2, min(4.5, (area["lon"][1] - area["lon"][0])
-                                      * math.cos(math.radians(lat_mid))
-                                      / (area["lat"][1] - area["lat"][0])))
+            # 与普通地图共用同一套「中纬余弦校正」比例，避免海岸线被拉扁
+            map_aspect = auto_map_aspect(area)
             storm_data = {k: (spec.TrackCollection(stream=tc.stream, status="ok",
                                                    storms=(storm,))
                               if isinstance(v, spec.TrackCollection) else v)
@@ -791,13 +950,11 @@ def run_plot(args, adapter):
 
     area_tag = areas.bbox_tag(bbox) if bbox else args.area
 
-    # 地图框宽高比：缺省按区域经纬跨度推导（方形经纬度等比例，PlateCarree
-    # 惯例）。固定 1.45 是按中国区调的，会把窄高/宽扁的区域（东亚、西北
-    # 太平洋）压扁；显式 --map-aspect / mapAspect 仍然优先。
+    # 地图框宽高比：缺省按区域跨度 × cos(中纬) 推导地面距离比，
+    # 否则中高纬区域会被横向拉宽、省界国界显扁；显式 mapAspect 仍优先。
     map_aspect = args.map_aspect
     if map_aspect is None:
-        map_aspect = max(0.8, min(3.0, (area["lon"][1] - area["lon"][0])
-                                  / max(area["lat"][1] - area["lat"][0], 0.1)))
+        map_aspect = auto_map_aspect(area)
 
     init_date, init_hour = init
     out_png = paths.product_output_dir(
@@ -1067,8 +1224,9 @@ def run_ensemble(args, adapter, steps):
             continue
         tag = re.sub(r"[^\w\u4e00-\u9fff-]+", "_", point["name"]).strip("_") or "point"
         out_dir = paths.product_output_dir(args.source, init_date, init_hour, tag, element)
-        png = out_dir / (f"{adapter.png_prefix}_{init_date:%Y%m%d}_{init_hour:02d}UTC_"
-                         f"f{steps[0]:03d}-{steps[-1]:03d}_{element}_{tag}_{args.resol}.png")
+        png = out_dir / paths.span_name(
+            init_date, init_hour, steps[0], steps[-1], element, tag, args.resol,
+            prefix=adapter.png_prefix)
         render_ensemble(series, meta, png, dpi=args.dpi)
         pngs.append(str(png))
         summaries.append({"element": element, "label": field.label, "png": str(png),
@@ -1202,8 +1360,9 @@ def run_point_series(args, adapter, steps):
     tag = re.sub(r"[^\w\u4e00-\u9fff-]+", "_", point["name"]).strip("_") or "point"
     out_dir = paths.product_output_dir(args.source, init_date, init_hour, tag,
                                        "point_series")
-    png = out_dir / (f"{adapter.png_prefix}_{init_date:%Y%m%d}_{init_hour:02d}UTC_"
-                     f"f{steps[0]:03d}-{steps[-1]:03d}_profile_{tag}_{args.resol}.png")
+    png = out_dir / paths.span_name(
+        init_date, init_hour, steps[0], steps[-1], "profile", tag, args.resol,
+        prefix=adapter.png_prefix)
     render_profile(grids, levels, omega_levels, steps, meta, point, png, dpi=args.dpi)
     summaries = [{"element": var,
                   "units": spec.FIELDS[f"{var}{levels[0]}"].units,
@@ -1293,7 +1452,43 @@ def _fail(error):
     return 2
 
 
+def _collect_color_anchors():
+    """从已激活源注册的填色层收集 palette → 锚点颜色数（保存校验用）。"""
+    result = {}
+    for layer in spec.LAYERS.values():
+        if layer.kind in spec.FILL_KINDS and layer.palette:
+            colors = layer.colors
+            if isinstance(colors, (list, tuple)) and colors:
+                result.setdefault(layer.palette, len(colors))
+    return result
+
+
+def _run_save_settings(argv):
+    """--save-settings：直接读 patch 文件，不走绘图请求的字段校验。"""
+    parser = build_parser()
+    ns = parser.parse_args(argv)
+    if not ns.request_file:
+        raise ValueError("--save-settings 必须用 --request-file 传 patch JSON")
+    text = Path(ns.request_file).read_text(encoding="utf-8-sig")
+    try:
+        patch = json.loads(text.lstrip("\ufeff"))
+    except json.JSONDecodeError as e:
+        raise ValueError(f"保存 patch JSON 解析失败：{e}") from e
+    registry.load(ns.source)
+    COLOR_ANCHORS.update(_collect_color_anchors())
+    result = save_settings(patch)
+    print("PLOT_RESULT=" + json.dumps(
+        {"ok": True, "mode": "save", **result}, ensure_ascii=False))
+    return 0
+
+
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--save-settings" in argv:
+        try:
+            return _run_save_settings(argv)
+        except Exception as e:
+            return _fail(e)
     try:
         args = build_request(argv)
         adapter = registry.load(args.source)

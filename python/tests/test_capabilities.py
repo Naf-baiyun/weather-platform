@@ -6,7 +6,7 @@
     python -m unittest tests.test_capabilities -v
 
 测试通过子进程调用 `python plot.py --capabilities`，不依赖任何网络，
-只校验 Python 端注册表 / settings.json 派生出的能力数据。
+只校验 Python 端注册表 / product.json 派生出的能力数据。
 """
 import json
 import subprocess

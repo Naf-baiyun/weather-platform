@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import ForecastMap from './ForecastMap.vue'
+import SettingsPanel from './SettingsPanel.vue'
 import * as api from '../api/forecast'
 import {
   areas as staticAreas,
@@ -11,6 +12,7 @@ import {
   steps,
 } from '../data/forecast'
 
+const showSettings = ref(false)
 const selectedSource = ref('ecmwf')
 const selectedProductId = ref('t2m')
 const selectedAreaId = ref('china')
@@ -25,12 +27,7 @@ const areaList = ref(staticAreas)
 const initTimeList = ref(staticInitTimes)
 const productGroupsBySource = ref({ ...staticProductGroups })
 
-const DEMO_IMAGE_URL =
-  '/plot-output/ecmwf/20261204/18z/china/t2m/ifs_20261204_18UTC_f024_t2m_china_0p1.png'
-
 const imageMap = ref({})
-const pendingRenderSteps = new Set()
-const failedRenderSteps = new Set()
 
 let playTimer = null
 
@@ -39,7 +36,13 @@ const currentSource = computed(() => sourceList.value.find((item) => item.id ===
 const currentArea = computed(() => areaList.value.find((item) => item.id === selectedAreaId.value) || staticAreas[0])
 const currentProduct = computed(() => findProduct(selectedSource.value, selectedProductId.value))
 const fillPercent = computed(() => `${(currentStep.value / 168) * 100}%`)
-const currentImageUrl = computed(() => imageMap.value[currentStep.value] || DEMO_IMAGE_URL)
+// 图片只走后端 /images：没有图的时效不显示演示图，与小圈的灰色状态保持一致
+const currentImageUrl = computed(() => imageMap.value[currentStep.value] || '')
+
+/** 时效小圈状态：后端有图=绿色，无图=灰色（pending/failed 也按无图处理）。 */
+function stepHasImage(step) {
+  return !!imageMap.value[String(step)]
+}
 
 function apiParams(steps) {
   return {
@@ -60,24 +63,6 @@ async function loadImages() {
   } catch (error) {
     console.warn('[forecast] 图片清单接口不可用：', error)
     imageMap.value = {}
-  }
-}
-
-/** 当前时效缺图时按需触发单时效出图（POST /render），失败不再重试。 */
-async function ensureImage(step) {
-  const key = String(step)
-  if (imageMap.value[key] || pendingRenderSteps.has(key) || failedRenderSteps.has(key)) return
-  pendingRenderSteps.add(key)
-  try {
-    const result = await api.renderProduct(apiParams([step]))
-    const url = result?.images?.[key]
-    if (url) imageMap.value = { ...imageMap.value, [key]: url }
-    else failedRenderSteps.add(key)
-  } catch (error) {
-    failedRenderSteps.add(key)
-    console.warn(`[forecast] f${step} 出图失败：`, error)
-  } finally {
-    pendingRenderSteps.delete(key)
   }
 }
 
@@ -114,7 +99,6 @@ function onSourceChange() {
   selectedResolution.value = currentSource.value.resolutions[0]
   selectedProductId.value = sourceProducts.value[0]?.products[0]?.id || 't2m'
   imageMap.value = {}
-  failedRenderSteps.clear()
   loadMeta()
 }
 
@@ -146,10 +130,9 @@ function stepBy(delta) {
 
 watch(
   currentStep,
-  async (step) => {
+  async () => {
     await nextTick()
     document.querySelector('.step-circle.active')?.scrollIntoView({ block: 'nearest' })
-    ensureImage(step)
   },
   { immediate: true },
 )
@@ -170,7 +153,8 @@ onUnmounted(stopPlay)
 </script>
 
 <template>
-  <div class="forecast-page">
+  <SettingsPanel v-if="showSettings" @close="showSettings = false" />
+  <div v-else class="forecast-page">
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark">W</span>
@@ -180,7 +164,7 @@ onUnmounted(stopPlay)
         <span class="nav-item active">数值预报</span>
         <span class="nav-item muted">集合预报</span>
         <span class="nav-item muted">天气预警</span>
-        <span class="nav-item muted">系统设置</span>
+        <span class="nav-item" role="button" @click="showSettings = true">系统设置</span>
       </nav>
     </header>
 
@@ -283,7 +267,12 @@ onUnmounted(stopPlay)
             <button
               type="button"
               class="step-circle"
-              :class="{ active: step === currentStep }"
+              :class="{
+                active: step === currentStep,
+                'has-image': stepHasImage(step),
+                'no-image': !stepHasImage(step),
+              }"
+              :title="stepHasImage(step) ? `f${step} 已出图` : `f${step} 暂无图片`"
               @click="stepBy(step - currentStep)"
             >{{ step }}</button>
           </div>
@@ -374,6 +363,14 @@ onUnmounted(stopPlay)
 
 .nav-item.muted {
   cursor: default;
+}
+
+.nav-item[role="button"] {
+  cursor: pointer;
+}
+.nav-item[role="button"]:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .workspace {
@@ -630,18 +627,27 @@ select:focus {
   transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
 
+/* 有图=绿色，无图=灰色；状态由后端 /images 返回决定，不触发出图 */
+.step-circle.has-image {
+  background: #2fa96b;
+  border-color: #2fa96b;
+  color: #fff;
+}
+.step-circle.no-image {
+  background: #e4e9ee;
+  border-color: #cdd6de;
+  color: #93a2ae;
+}
 .step-circle:hover {
-  background: linear-gradient(135deg, #e8f4fc, #bcdcf1);
-  border-color: #7db4d8;
-  color: #17587f;
+  filter: brightness(0.94);
 }
 
+/* active 不再覆盖背景色，改用外圈表示选中，保留绿/灰语义 */
 .step-circle.active,
 .step-circle.active:hover {
-  background: #1f6d9e;
+  box-shadow: 0 0 0 3px rgba(31, 109, 158, 0.28);
   border-color: #1f6d9e;
   color: #fff;
-  box-shadow: 0 0 0 2px rgba(31, 109, 158, 0.14);
 }
 
 @media (max-width: 1180px) {

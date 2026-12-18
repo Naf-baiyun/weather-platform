@@ -117,6 +117,31 @@ export function renderProduct(params) {
   })
 }
 
+/** GET /api/nwp/settings/colors → 配色与产品行为清单 */
+export function fetchColorSettings() {
+  return request(`${BASE}/settings/colors`)
+}
+
+/** POST /api/nwp/settings/colors → 保存配色/产品行为 patch */
+export function saveColorSettings(patch) {
+  return request(`${BASE}/settings/colors`, {
+    method: 'POST',
+    body: JSON.stringify(patch),
+  })
+}
+
+/**
+ * POST /api/nwp/preview → 用草稿配色临时出图预览（不落盘）
+ * body: { source, resolution, init, area, product, step, customConfig }
+ * data: { image: "/plot-output/_preview/..." }
+ */
+export function previewColor(params) {
+  return request(`${BASE}/preview`, {
+    method: 'POST',
+    body: JSON.stringify(params),
+  })
+}
+
 /* ============================ 接口规范（Java 端实现） ============================
  *
  * 通用约定

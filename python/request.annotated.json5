@@ -1,0 +1,70 @@
+{
+  // ==================== 带注释版请求（JSON5）====================
+  // 用法：python/.venv/Scripts/python.exe python/plot.py --request-file python/request.annotated.json5
+  // 纯 JSON 版在 python/request.json；本文件只是保留逐字段注释，两者内容等价。
+  // 本次配置：850 hPa 24 小时变温（dt850），EC 0.1°，华南-西太平洋，+24h。
+  // 时效已探测：最新可用起报 2026121318（18Z），该批次 f0~f144 每 3h 可取，f147+ 为 404。
+  // dt850 用 f24 减 f0，故 step 最小为 24；showValues=true 会在变温填色上逐行标数值。
+  // 互斥规则（Python 端强制校验）：
+  //   elements / product / layers 三选一；products / allProducts 与三者互斥，且两者互斥；
+  //   step / steps / stepRange 三选一（下面只启用 step，另两种保留为注释）；
+  //   noCache 与 offline 互斥；point 非 null 即进入单站模式，地图参数需改成注释。
+
+  // ---- 数据源与产品（elements / product / layers 三选一，这里启用 product）----
+  "source": "ecmwf",                 // 数据源：ecmwf / gfs
+  "product": "dt850",                // 预置产品：850 hPa 24 小时变温（只认英文名，中文 title 不识别）
+  // "elements": ["dt850"],          // 要素组合：产品名/图层名/字段名，可叠加多个
+  // "layers": "dt850_fill",         // 自由叠图：图层名逗号分隔；与 product/elements 互斥
+  // "products": ["dt850", "t850"],  // 批量产品列表（与 allProducts 互斥）
+  "allProducts": false,              // true=本源全部产品各画一遍；测试单图保持 false
+
+  // ---- 新增开关：给填色图逐行加格点数值 ----
+  "showValues": true,                // true=从 dt850 填色层自动派生 values 图层；不想要数字就改 false
+
+  // ---- 时效（step / steps / stepRange 三选一，只保留 step）----
+  "step": 24,                        // 变温= f24 - f0，最小 24；该 18Z 批次最大到 144（每 3h 一档）
+  // "steps": [24, 48, 72],          // 显式时效列表（与 step/stepRange 互斥）
+  // "stepRange": {"start": 24, "end": 144, "interval": 24}, // 区间写法（与 step/steps 互斥）
+  "init": "2026121318",              // 探测到的最新可用起报（18Z）；想跟随更新批次可改回 null
+
+  // ---- 区域（area 与 bbox 二选一；这里用预设区域）----
+  "area": "south",                   // 华南-西太平洋（95~140E, 5~45N）；要广东省范围改 "guangdong"
+  "bbox": null,                      // 自定义 [lonMin,latMin,lonMax,latMax]；非 null 时覆盖 area
+
+  // ---- 数据、镜像与缓存 ----
+  "resol": "0p1",                    // EC 0.1°；GFS 只有 0p25
+  "mirror": "azure",                 // ECMWF 镜像 azure / aws / ecmwf；GFS 忽略此字段
+  "offline": false,                  // true=只用本地缓存；首次测试设 false 允许联网下载
+  "refresh": false,                  // true=强制重下当前时效数据
+  "noCache": false,                  // true=完全跳过缓存（与 offline 互斥）
+
+  // ---- 底图与版式（已定稿版式，非必要别改）----
+  "basemap": "10m",                  // NaturalEarth 精度 10m / 50m / 110m，本地缺失自动降级
+  "dpi": 150,                        // 输出分辨率 50~600；必填数字，不要写 null
+  "provinces": true,                 // 是否叠省界
+  "cities": true,                    // 是否叠区域配置里的市界/市名
+  "basin": "w",                      // 台风洋区过滤，仅 tc_track 用：w/e/l/s/p 逗号分隔或 all
+  "figWidth": null,                  // 画布宽（英寸，4~40）；null=代码默认 12 英寸
+  "figHeight": null,                 // 画布高（英寸，4~40）；null=代码默认 11.5 英寸
+  "mapAspect": null,                 // 地图框宽/高；null=按区域跨度×cos(中纬)自动推导，别填固定值否则会变形
+  "equalAspect": false,              // true=严格经纬度等比例（不做余弦校正，中高纬仍会显扁）；false=按地面距离自动
+  "standardMap": null,               // 标准地图清单 JSON 路径（相对 python/）；非 null 启用审图号模式
+  "strictBasemap": false,            // true=底图加载失败直接报错，不产出残缺 PNG
+
+  // ---- 标题与动画 ----
+  "title": null,                     // 已停用：图上标题固定为「数据源 精度 产品中文名　区域：区域中文名」
+  "gif": false,                      // 多时效拼 GIF（需 ≥2 个时效）；单图测试保持 false
+  "gifInterval": 600,                // GIF 每帧停留毫秒（>=100），仅 gif=true 时生效
+
+  // ---- 单站模式（point 非 null 时激活，与 area/bbox/product/gif/title 等互斥）----
+  "point": null,                     // 示例：{"lat": 22.54, "lon": 114.06, "name": "深圳"}
+  "plotType": null,                  // 单站图类型 ensemble / point_series；地图模式留 null
+  "members": null,                   // 集合成员数 2~50，仅单站 ensemble 用
+
+  // ---- 运行时覆盖（优先级高于 config/settings.json；空对象表示不覆盖）----
+  "customConfig": {
+    // "runtime": {"step": 24},                       // 运行默认值覆盖
+    // "area": {"name": "广东"},                      // 标题里的区域展示名覆盖
+    // "style": {"layers": {"t2m_fill": {"colors": []}}} // 仅颜色类字段，且颜色数须匹配色阶锚点数
+  }
+}

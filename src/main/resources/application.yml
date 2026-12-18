@@ -6,11 +6,24 @@ weather:
   # 数值预报绘图
   plot:
     # Python 解释器：机器相关的绝对路径
-    python-exe: D:/JavaProject/weather-platform/python/.venv/Scripts/python.exe
+    python-exe: D:\GitProject\weather-platform\python\.venv\Scripts\python.exe
     # python/ 目录：相对进程启动目录（IDEA 默认项目根），是所有相对路径的基准点
     plot-path: ./python/plot.py
+    # 出图路径模板配置（Python 与 Java 共用同一份）
+    path-config: ./python/config/paths.json
     # 单次绘图超时（分钟），超时强制终止子进程
     timeout-minutes: 10
 spring:
   profiles:
     active: redis
+
+  jackson:
+    # 与 Python 能力快照解析保持一致：忽略对端新增字段
+    deserialization:
+      fail-on-unknown-properties: false
+    # 统一 null 字段输出策略（DTO 上的局部 @JsonInclude 优先）
+    default-property-inclusion: non_null
+    # 时间按 ISO-8601 字符串输出，不写时间戳；时区固定 UTC，与前端 UTC 取值约定一致
+    serialization:
+      write-dates-as-timestamps: false
+    time-zone: UTC

@@ -31,13 +31,17 @@ public class PythonUtil {
     /**
      * 同步执行一个 Python 脚本（stderr 并入 stdout，UTF-8 解码）。
      *
-     * @param arg        传给脚本的参数（如 --capabilities 或 --request-file xxx.json）
+     * @param args 传给脚本的参数（如 --capabilities，或 --save-settings --request-file xxx.json）
      * @return 脚本完整输出
      */
-    public String exec(String arg) throws IOException, InterruptedException, PythonException {
+    public String exec(String... args) throws IOException, InterruptedException, PythonException {
         long start = System.currentTimeMillis();
 
-        ProcessBuilder pb = new ProcessBuilder(pythonExe, plotPath, arg);
+        java.util.List<String> command = new java.util.ArrayList<>();
+        command.add(pythonExe);
+        command.add(plotPath);
+        command.addAll(java.util.Arrays.asList(args));
+        ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true);                 // stderr 并到 stdout，一个线程读
         Process p = pb.start();
 

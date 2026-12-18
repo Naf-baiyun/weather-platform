@@ -7,7 +7,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
- * map 层的产品条目（settings.json products 派生）。
+ * map 层的产品条目（product.json 产品 派生）。
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class ProductInfo {

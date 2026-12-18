@@ -11,7 +11,7 @@ from core import settings
 
 
 def _palette(name, fallback):
-    """从 settings.yaml 取颜色；缺失用代码兜底，数量不一致直接报错。"""
+    """从 color.json 取颜色；缺失用代码兜底，数量不一致直接报错。"""
     colors = settings.palette_colors(name)
     if not colors:
         return tuple(fallback)
@@ -49,7 +49,7 @@ def discrete(name, colors):
 #   * 色相连续循环，不做明暗反转：冷端紫红 → 蓝 → 青 → 绿 → 黄 → 橙 → 红 → 暖端紫红；
 #   * 同一色段内允许明度逐渐加深（如 5°C 绿 → 10°C 黄绿），但不再逐档亮暗交替；
 #   * 0°C 附近青绿过渡，冰冻线仍可辨（-0.5 青 / +0.5 青绿）；
-#   * 连续渐变，无马赛克；色值来自 settings.yaml，下方仅作缺省兜底。
+#   * 连续渐变，无马赛克；色值来自 color.json，下方仅作缺省兜底。
 T2M_VMIN, T2M_VMAX = -60.0, 48.0
 T2M_VALUES = (-60, -50, -41, -35, -30, -25, -20, -15, -10, -5, -0.5,
               0.5, 3, 6, 10, 13, 16, 19, 22, 25, 28, 31, 35, 40, 48)

@@ -1,0 +1,13 @@
+{
+  "root": "output",
+  "previewRoot": "output/_preview",
+  "urlPrefix": "/plot-output",
+  "prefixBySource": {
+    "ecmwf": "ifs",
+    "gfs": "gfs"
+  },
+  "dirTemplate": "{root}/{source}/{initDate}/{initHour}z/{area}/{product}",
+  "pngTemplate": "{prefix}_{initDate}_{initHour}UTC_{forecastStep}_{product}_{area}_{resol}.png",
+  "spanTemplate": "{prefix}_{initDate}_{initHour}UTC_{forecastStep}-{forecastStepEnd}_{product}_{area}_{resol}.png",
+  "gifTemplate": "{prefix}_{initDate}_{initHour}UTC_{forecastStep}-{forecastStepEnd}_{product}_{area}_{resol}.gif"
+}

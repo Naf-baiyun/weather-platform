@@ -1,0 +1,69 @@
+{
+  "runtime": {
+    "step": 24,
+    "area": "china",
+    "basemap": "10m",
+    "mirror": "azure",
+    "dpi": 150,
+    "gifInterval": 600,
+    "basin": "w"
+  },
+  "areas": {
+    "china": {
+      "lon": [
+        70,
+        140
+      ],
+      "lat": [
+        15,
+        55
+      ],
+      "name": "中国"
+    },
+    "eastasia": {
+      "lon": [
+        95,
+        146
+      ],
+      "lat": [
+        15,
+        55
+      ],
+      "name": "东亚"
+    },
+    "nwpacific": {
+      "lon": [
+        105,
+        180
+      ],
+      "lat": [
+        0,
+        45
+      ],
+      "name": "西北太平洋"
+    },
+    "south": {
+      "lon": [
+        95,
+        140
+      ],
+      "lat": [
+        5,
+        45
+      ],
+      "name": "华南-西太平洋"
+    },
+    "guangdong": {
+      "lon": [
+        109.4,
+        117.5
+      ],
+      "lat": [
+        20.0,
+        25.7
+      ],
+      "name": "广东省",
+      "cities": "440000"
+    }
+  }
+}
